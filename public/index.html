@@ -1,0 +1,755 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ágio Dourado — Mercado Clandestino</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600;700;800&family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/css/style.css" />
+</head>
+<body>
+  <canvas id="coins-canvas" aria-hidden="true"></canvas>
+  <div class="ambient-glow" aria-hidden="true"></div>
+  <div class="vignette" aria-hidden="true"></div>
+  <div id="toast-container" aria-live="polite"></div>
+
+  <!-- ==================== TELA DE ENTRADA / LOGIN ==================== -->
+  <section id="login-screen" class="login-screen">
+    <div class="login-card ornate-frame">
+      <div class="corner tl"></div><div class="corner tr"></div>
+      <div class="corner bl"></div><div class="corner br"></div>
+
+      <div class="login-crest" aria-hidden="true">
+        <svg viewBox="0 0 100 100" width="78" height="78">
+          <circle cx="50" cy="50" r="44" fill="#0d0303" stroke="#d4af37" stroke-width="2.5"/>
+          <circle cx="50" cy="50" r="37" fill="none" stroke="#b80000" stroke-width="1.5" stroke-dasharray="4 4"/>
+          <path d="M50 18 L60 40 L82 50 L60 60 L50 82 L40 60 L18 50 L40 40 Z" fill="#b80000" stroke="#f4d66d" stroke-width="1.8"/>
+          <circle cx="50" cy="50" r="9" fill="#0a0a0a" stroke="#f4d66d" stroke-width="2"/>
+          <circle cx="50" cy="50" r="3.5" fill="#f4d66d"/>
+        </svg>
+      </div>
+
+      <div class="login-ornament">✦ ❖ ✦</div>
+      <h1 class="brand-title login-title">Ágio Dourado</h1>
+      <p class="login-subtitle">Mercado Clandestino &amp; Mural de Contratos</p>
+      <p class="login-quote">“Tudo o que o mundo enterra acaba sobre o meu balcão. Entre, conte seus Rublos e escolha com cuidado.”</p>
+      <div class="divider-gold"></div>
+
+      <form id="login-form" autocomplete="on">
+        <div class="form-group">
+          <label for="login-username">Nome de Acesso</label>
+          <input type="text" id="login-username" name="username" placeholder="Digite seu usuário..." required />
+        </div>
+        <div class="form-group">
+          <label for="login-password">Palavra-Passe</label>
+          <input type="password" id="login-password" name="password" placeholder="••••••••" required />
+        </div>
+
+        <p id="login-error" class="form-error hidden"></p>
+
+        <button type="submit" class="btn btn-enter sfx-interactive" id="btn-enter-shop">
+          <span>⚜ Entrar na Loja ⚜</span>
+        </button>
+      </form>
+
+      <div class="login-hint">
+        <p>Ao clicar em <strong>Entrar na Loja</strong>, a música ambiente e os efeitos sonoros são ativados automaticamente.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== APLICAÇÃO PRINCIPAL ==================== -->
+  <div id="app-shell" class="app-shell hidden">
+    <!-- HEADER FIXO PROPORCIONAL -->
+    <header class="site-header">
+      <div class="header-inner">
+        <div class="header-brand">
+          <div class="brand-seal">⚜</div>
+          <div>
+            <h1 class="brand-title header-title">Ágio Dourado</h1>
+            <span class="header-tagline" id="user-greeting">Bem-vindo</span>
+          </div>
+        </div>
+
+        <nav class="main-nav" aria-label="Navegação principal">
+          <button class="nav-tab active sfx-interactive" data-tab="shop">Loja</button>
+          <button class="nav-tab sfx-interactive" data-tab="contracts">Contratos</button>
+          <button class="nav-tab sfx-interactive" data-tab="profile">Perfil</button>
+          <button class="nav-tab hidden sfx-interactive" data-tab="admin" id="nav-admin-tab">Mestre</button>
+        </nav>
+
+        <div class="header-actions">
+          <div class="wallet-pill" id="header-wallet" title="Seu saldo disponível em Rublos">
+            <span class="wallet-label">Carteira</span>
+            <strong class="wallet-amount" id="header-balance">0,00 Rublos</strong>
+          </div>
+
+          <button class="header-action-btn btn-cart sfx-interactive" id="btn-open-cart" title="Abrir Sacola de Compras">
+            <span>Sacola</span>
+            <span class="cart-badge" id="cart-count">0</span>
+          </button>
+
+          <!-- Controles de Imersão: só aparecem ao passar o mouse -->
+          <div class="effects-hover-menu" tabindex="0">
+            <button type="button" class="header-action-btn btn-effects-trigger sfx-interactive" aria-label="Efeitos e Áudio">
+              <span>⚙ Efeitos</span>
+            </button>
+            <div class="effects-dropdown">
+              <div class="effects-dropdown-title">Controles de Imersão</div>
+              <label class="immersion-switch sfx-interactive">
+                <input type="checkbox" id="toggle-coins" />
+                <span class="switch-slider"></span>
+                <span class="switch-label">Chuva de Moedas Douradas</span>
+              </label>
+              <label class="immersion-switch sfx-interactive">
+                <input type="checkbox" id="toggle-sfx" checked />
+                <span class="switch-slider"></span>
+                <span class="switch-label">Efeitos Sonoros (SFX)</span>
+              </label>
+              <label class="immersion-switch sfx-interactive">
+                <input type="checkbox" id="toggle-music" checked />
+                <span class="switch-slider"></span>
+                <span class="switch-label">Música Ambiente</span>
+              </label>
+            </div>
+          </div>
+
+          <button class="header-action-btn btn-icon-logout sfx-interactive" id="btn-logout" title="Sair da Loja">Sair</button>
+        </div>
+      </div>
+    </header>
+
+    <!-- CONTEÚDO -->
+    <main class="main-content">
+      <!-- ========== ABA: LOJA ========== -->
+      <section id="tab-shop" class="tab-panel active">
+        <div class="panel-hero ornate-banner">
+          <div>
+            <span class="hero-kicker">Acervo Clandestino</span>
+            <h2 class="section-heading">Balcão do Mercador</h2>
+            <p class="section-sub">Clique em qualquer relíquia para inspecionar seus efeitos e história antes de selar a negociação.</p>
+          </div>
+          <div class="shop-hero-controls">
+            <div class="search-control">
+              <label for="shop-search">Buscar relíquia ou artigo</label>
+              <input type="search" id="shop-search" placeholder="Ex: lanterna, relógio, dossiê..." />
+            </div>
+            <div class="sort-control">
+              <label for="shop-sort">Ordenar por Rublos</label>
+              <select id="shop-sort" class="sfx-interactive">
+                <option value="asc">Menor preço (Crescente)</option>
+                <option value="desc">Maior preço (Decrescente)</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <!-- Filtros Elegantes + Código Secreto -->
+        <div class="filters-bar">
+          <div class="filters-top-row">
+            <div class="filters-title-wrap">
+              <span class="filters-title">✦ Filtrar por Categorias</span>
+              <button class="btn-link sfx-interactive" id="btn-clear-tags">Limpar filtros</button>
+            </div>
+            <form id="shop-coupon-form" class="coupon-inline-form">
+              <input type="text" id="shop-coupon-input" placeholder="Código secreto do mercador..." autocomplete="off" />
+              <button type="submit" class="btn btn-gold btn-sm sfx-interactive">Aplicar Código</button>
+              <button type="button" class="btn btn-outline btn-sm hidden sfx-interactive" id="btn-remove-coupon">Remover</button>
+            </form>
+          </div>
+          <div id="active-coupon-banner" class="active-coupon-banner hidden"></div>
+          <div id="shop-tag-filters" class="tag-chips"></div>
+        </div>
+
+        <div id="shop-sections" class="shop-sections"></div>
+      </section>
+
+      <!-- ========== ABA: CONTRATOS ========== -->
+      <section id="tab-contracts" class="tab-panel">
+        <div class="panel-hero ornate-banner">
+          <div>
+            <span class="hero-kicker">Serviços Confidenciais</span>
+            <h2 class="section-heading">Mural de Contratos</h2>
+            <p class="section-sub">Clique em qualquer contrato para ler todos os termos, recompensas e punições com atenção. Uma vez aceito, não há retorno.</p>
+          </div>
+        </div>
+        <div id="contracts-grid" class="contracts-grid"></div>
+      </section>
+
+      <!-- ========== ABA: PERFIL ========== -->
+      <section id="tab-profile" class="tab-panel">
+        <div class="panel-hero ornate-banner">
+          <div class="profile-hero-name-block">
+            <span class="hero-kicker">Dossiê do Investigador</span>
+            <div class="profile-name-row">
+              <h2 class="section-heading" id="profile-display-heading">Carregando...</h2>
+              <button class="btn btn-outline btn-sm sfx-interactive" id="btn-toggle-edit-name">✎ Alterar Nome</button>
+            </div>
+            <form id="form-edit-own-name" class="inline-form mt-12 hidden">
+              <input type="text" id="input-own-name" placeholder="Seu novo nome..." minlength="2" maxlength="60" required />
+              <button type="submit" class="btn btn-gold btn-sm sfx-interactive">Salvar Nome</button>
+              <button type="button" class="btn btn-outline btn-sm sfx-interactive" id="btn-cancel-edit-name">Cancelar</button>
+            </form>
+            <p class="section-sub" id="profile-subtitle">@usuario</p>
+          </div>
+        </div>
+
+        <div class="stats-grid">
+          <div class="stat-card">
+            <span class="stat-label">Saldo na Carteira</span>
+            <strong class="stat-value gold-text" id="profile-balance">0,00 Rublos</strong>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">Total Gasto na Loja</span>
+            <strong class="stat-value" id="profile-total-spent">0,00 Rublos</strong>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">Contratos Assumidos</span>
+            <strong class="stat-value" id="profile-contracts-count">0</strong>
+          </div>
+        </div>
+
+        <div class="profile-grid">
+          <div class="card-dark merchant-eval-card">
+            <div class="card-header-line">
+              <h3>Avaliação do Mercante</h3>
+              <span class="reputation-badge" id="profile-reputation-title">Recém-Chegado</span>
+            </div>
+            <blockquote class="merchant-quote" id="profile-merchant-note">
+              "Ainda não troquei palavras suficientes com esta alma para julgar seu valor."
+            </blockquote>
+            <p class="merchant-signature">— O Mercador do Ágio Dourado</p>
+          </div>
+
+          <div class="card-dark">
+            <div class="card-header-line">
+              <h3>Contratos Aceitos</h3>
+            </div>
+            <div id="profile-contracts-list" class="profile-list"></div>
+          </div>
+        </div>
+
+        <div class="card-dark mt-24">
+          <div class="card-header-line">
+            <h3>Histórico de Compras</h3>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Item</th>
+                  <th>Data / Hora</th>
+                  <th>Qtd. Comprada</th>
+                  <th>Valor Pago</th>
+                </tr>
+              </thead>
+              <tbody id="profile-purchases-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ========== ABA: PAINEL DO MESTRE ========== -->
+      <section id="tab-admin" class="tab-panel">
+        <div class="panel-hero ornate-banner">
+          <div>
+            <span class="hero-kicker">Controle Absoluto da Mesa</span>
+            <h2 class="section-heading">Painel do Mestre</h2>
+            <p class="section-sub">Controle estoque numérico, crie cupons secretos, publique contratos, gerencie perfis e acompanhe tudo em tempo real.</p>
+          </div>
+        </div>
+
+        <div class="stats-grid admin-overview-grid" id="admin-overview-stats"></div>
+
+        <div class="admin-subtabs">
+          <button class="admin-tab active sfx-interactive" data-admin-tab="items">Estoque &amp; Itens</button>
+          <button class="admin-tab sfx-interactive" data-admin-tab="coupons">Cupons Ativos</button>
+          <button class="admin-tab sfx-interactive" data-admin-tab="tags">Categorias (Tags)</button>
+          <button class="admin-tab sfx-interactive" data-admin-tab="contracts">Contratos</button>
+          <button class="admin-tab sfx-interactive" data-admin-tab="create-profile">Criar Perfil</button>
+          <button class="admin-tab sfx-interactive" data-admin-tab="players">Jogadores &amp; Rublos</button>
+          <button class="admin-tab sfx-interactive" data-admin-tab="activity">Log de Atividades</button>
+          <button class="admin-tab sfx-interactive" data-admin-tab="settings">Áudio &amp; Senha</button>
+        </div>
+
+        <!-- Sub-aba: Estoque & Itens -->
+        <div id="admin-panel-items" class="admin-panel active">
+          <div class="admin-toolbar">
+            <div class="admin-search-wrap">
+              <input type="search" id="admin-item-search" placeholder="Filtrar tabela de estoque pelo nome..." />
+            </div>
+            <button class="btn btn-gold sfx-interactive" id="btn-new-item">+ Cadastrar Novo Item</button>
+          </div>
+          <div class="card-dark table-wrap">
+            <table class="data-table stock-table">
+              <thead>
+                <tr>
+                  <th>Item</th>
+                  <th>Estoque Inicial</th>
+                  <th>Estoque Atual</th>
+                  <th>Controles Rápidos</th>
+                </tr>
+              </thead>
+              <tbody id="admin-stock-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Sub-aba: Cupons Ativos -->
+        <div id="admin-panel-coupons" class="admin-panel">
+          <div class="admin-toolbar">
+            <h3>Cupons Ativos &amp; Códigos Secretos</h3>
+            <button class="btn btn-gold sfx-interactive" id="btn-new-coupon">+ Criar Novo Cupom</button>
+          </div>
+          <div class="card-dark table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Código</th>
+                  <th>Benefício</th>
+                  <th>Categorias Aplicáveis</th>
+                  <th>Regra de Uso</th>
+                  <th>Status</th>
+                  <th>Ações</th>
+                </tr>
+              </thead>
+              <tbody id="admin-coupons-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Sub-aba: Tags -->
+        <div id="admin-panel-tags" class="admin-panel">
+          <div class="card-dark">
+            <h3>Criar Nova Categoria (Tag)</h3>
+            <p class="muted mb-12">Assim que criada, a categoria aparece automaticamente como filtro e seção na loja dos jogadores.</p>
+            <form id="form-new-tag" class="inline-form">
+              <input type="text" id="new-tag-name" placeholder="Ex: Armas de Prata, Rituais, Ocultismo..." required />
+              <button type="submit" class="btn btn-gold sfx-interactive">+ Criar Categoria</button>
+            </form>
+          </div>
+          <div id="admin-tags-list" class="admin-tags-grid mt-20"></div>
+        </div>
+
+        <!-- Sub-aba: Contratos -->
+        <div id="admin-panel-contracts" class="admin-panel">
+          <div class="admin-toolbar">
+            <h3>Mural de Contratos</h3>
+            <button class="btn btn-gold sfx-interactive" id="btn-new-contract">+ Publicar Novo Contrato</button>
+          </div>
+          <div id="admin-contracts-list" class="admin-list"></div>
+        </div>
+
+        <!-- Sub-aba: Criar Perfil (Dedicada) -->
+        <div id="admin-panel-create-profile" class="admin-panel">
+          <div class="card-dark create-profile-card">
+            <div class="card-header-line">
+              <h3>Forjar Novo Perfil de Jogador</h3>
+            </div>
+            <p class="muted mb-20">Configure login, nome exibido, saldo inicial em Rublos e a primeira impressão do mercador sobre este investigador.</p>
+            <form id="form-new-player" class="create-profile-form">
+              <div class="form-row-2">
+                <div class="form-group">
+                  <label for="player-username">Usuário de Login</label>
+                  <input type="text" id="player-username" placeholder="Ex: thomas" required />
+                </div>
+                <div class="form-group">
+                  <label for="player-display-name">Nome do Personagem</label>
+                  <input type="text" id="player-display-name" placeholder="Ex: Thomas Graves" required />
+                </div>
+              </div>
+              <div class="form-row-2">
+                <div class="form-group">
+                  <label for="player-password">Senha de Acesso</label>
+                  <input type="password" id="player-password" placeholder="Senha inicial..." required />
+                </div>
+                <div class="form-group">
+                  <label for="player-balance">Saldo Inicial (Rublos)</label>
+                  <input type="number" step="0.01" id="player-balance" value="500" />
+                </div>
+              </div>
+              <div class="form-group">
+                <label for="player-reputation">Título / Reputação Inicial</label>
+                <input type="text" id="player-reputation" list="create-rep-presets" value="Recém-Chegado" placeholder="Ex: Freguês Curioso" />
+                <datalist id="create-rep-presets">
+                  <option value="Recém-Chegado"></option>
+                  <option value="Freguês Curioso"></option>
+                  <option value="Bom Pagador"></option>
+                  <option value="Cliente de Sangue"></option>
+                  <option value="Sócio das Sombras"></option>
+                </datalist>
+              </div>
+              <div class="form-group">
+                <label for="player-merchant-note">Nota Inicial do Mercador</label>
+                <textarea id="player-merchant-note" rows="3" placeholder="Como o mercador enxerga esse investigador..."></textarea>
+              </div>
+              <button type="submit" class="btn btn-gold btn-lg sfx-interactive">✦ Criar Perfil na Loja</button>
+            </form>
+          </div>
+        </div>
+
+        <!-- Sub-aba: Jogadores & Rublos -->
+        <div id="admin-panel-players" class="admin-panel">
+          <div id="admin-players-list" class="admin-players-grid"></div>
+        </div>
+
+        <!-- Sub-aba: Log de Atividades -->
+        <div id="admin-panel-activity" class="admin-panel">
+          <div class="card-dark">
+            <div class="card-header-line">
+              <h3>Log de Atividades em Tempo Real</h3>
+              <button class="btn btn-outline btn-sm sfx-interactive" id="btn-refresh-logs">Atualizar</button>
+            </div>
+            <div id="admin-activity-feed" class="activity-feed"></div>
+          </div>
+        </div>
+
+        <!-- Sub-aba: Configurações -->
+        <div id="admin-panel-settings" class="admin-panel">
+          <div class="card-dark mb-20">
+            <h3>Alterar Senha do Mestre</h3>
+            <form id="form-admin-password" class="inline-form">
+              <input type="password" id="admin-new-password" placeholder="Nova senha do Mestre..." required minlength="4" />
+              <button type="submit" class="btn btn-gold sfx-interactive">Atualizar Senha</button>
+            </form>
+          </div>
+          <div class="card-dark">
+            <h3>Arquivos de Áudio (/public/audio)</h3>
+            <div id="audio-status-list" class="audio-status-grid"></div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- ==================== DRAWER: SACOLA / CARRINHO ==================== -->
+  <aside id="cart-drawer" class="cart-drawer hidden" aria-label="Sacola de Compras">
+    <div class="drawer-backdrop" id="cart-backdrop"></div>
+    <div class="drawer-panel">
+      <div class="drawer-header">
+        <h3>Sacola de Compras</h3>
+        <button class="btn-close sfx-interactive" id="btn-close-cart">✕</button>
+      </div>
+      <div class="drawer-coupon-box">
+        <form id="cart-coupon-form" class="coupon-inline-form">
+          <input type="text" id="cart-coupon-input" placeholder="Código secreto..." autocomplete="off" />
+          <button type="submit" class="btn btn-gold btn-sm sfx-interactive">Aplicar</button>
+        </form>
+        <div id="cart-coupon-status" class="cart-coupon-status hidden"></div>
+      </div>
+      <div id="cart-items" class="cart-items"></div>
+      <div class="drawer-footer">
+        <div class="cart-summary-box">
+          <div class="cart-balance-row hidden" id="cart-subtotal-row">
+            <span>Subtotal original</span>
+            <s id="cart-subtotal-original">0,00 Rublos</s>
+          </div>
+          <div class="cart-balance-row hidden" id="cart-discount-row">
+            <span>Desconto do código</span>
+            <strong class="gold-text" id="cart-discount-value">-0,00 Rublos</strong>
+          </div>
+          <div class="cart-total-row">
+            <span>Total Final</span>
+            <strong class="gold-text" id="cart-total">0,00 Rublos</strong>
+          </div>
+          <div class="cart-balance-row">
+            <span>Seu saldo atual</span>
+            <span id="cart-wallet-balance">0,00 Rublos</span>
+          </div>
+          <div class="cart-balance-row">
+            <span>Saldo após compra</span>
+            <strong id="cart-remaining-balance">0,00 Rublos</strong>
+          </div>
+        </div>
+        <button class="btn btn-crimson btn-full btn-lg sfx-interactive" id="btn-checkout">
+          Finalizar Compra
+        </button>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ==================== MODAL: INSPECIONAR ITEM ==================== -->
+  <div id="modal-item-inspect" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-close-modal="modal-item-inspect"></div>
+    <div class="modal-box modal-lg modal-inspect">
+      <button class="btn-close modal-float-close sfx-interactive" data-close-modal="modal-item-inspect">✕</button>
+      <div class="inspect-layout" id="inspect-content"></div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: HISTÓRIA COMPLETA DO ITEM (POP-UP LARGO) ==================== -->
+  <div id="modal-item-history" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-close-modal="modal-item-history"></div>
+    <div class="modal-box modal-xl modal-history">
+      <div class="modal-header">
+        <h3 id="history-modal-title">Histórico da Relíquia</h3>
+        <button type="button" class="btn-close sfx-interactive" data-close-modal="modal-item-history">✕</button>
+      </div>
+      <div id="history-modal-body" class="history-modal-body"></div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-gold sfx-interactive" data-close-modal="modal-item-history">Fechar Histórico</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: LER CONTRATO COMPLETO ==================== -->
+  <div id="modal-contract-read" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-close-modal="modal-contract-read"></div>
+    <div class="modal-box modal-xl modal-inspect">
+      <button class="btn-close modal-float-close sfx-interactive" data-close-modal="modal-contract-read">✕</button>
+      <div class="inspect-layout" id="contract-read-content"></div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: ACEITE IRREVERSÍVEL DE CONTRATO ==================== -->
+  <div id="modal-contract-accept" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-close-modal="modal-contract-accept"></div>
+    <div class="modal-box modal-blood">
+      <div class="modal-blood-seal">✦ PACTO IRREVERSÍVEL ✦</div>
+      <h3 id="accept-contract-title">Confirmar Aceite</h3>
+      <p class="modal-blood-warning">
+        Atenção: <strong>uma vez aceito, não há como voltar atrás.</strong><br />
+        O contrato será gravado permanentemente no seu registro e não poderá ser cancelado por você.
+      </p>
+      <div class="modal-blood-details" id="accept-contract-details"></div>
+      <div class="modal-actions">
+        <button class="btn btn-outline sfx-interactive" data-close-modal="modal-contract-accept">Recuar</button>
+        <button class="btn btn-gold sfx-interactive" id="btn-confirm-accept-contract">Selar Contrato</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: ITEM (ADMIN) ==================== -->
+  <div id="modal-item" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-close-modal="modal-item"></div>
+    <div class="modal-box modal-lg">
+      <div class="modal-header">
+        <h3 id="modal-item-title">Novo Item</h3>
+        <button class="btn-close sfx-interactive" data-close-modal="modal-item">✕</button>
+      </div>
+      <form id="form-item">
+        <input type="hidden" id="item-id" />
+        <div class="form-group">
+          <label for="item-name">Nome do Item</label>
+          <input type="text" id="item-name" required />
+        </div>
+        <div class="form-group">
+          <label for="item-description">Descrição Geral</label>
+          <textarea id="item-description" rows="2" required></textarea>
+        </div>
+        <div class="form-group">
+          <label for="item-effects">Efeitos (Mecânica / Uso em Jogo)</label>
+          <textarea id="item-effects" rows="2" placeholder="Ex: Concede +2 em Percepção, cura 1d6 PV..."></textarea>
+        </div>
+        <div class="form-group">
+          <label for="item-history-lore">Histórico Completo (Lore)</label>
+          <textarea id="item-history-lore" rows="4" placeholder="A história completa que aparece ao abrir o pop-up de histórico..."></textarea>
+        </div>
+        <div class="form-row-3">
+          <div class="form-group">
+            <label for="item-price">Preço (Rublos)</label>
+            <input type="number" step="0.01" min="0" id="item-price" required />
+          </div>
+          <div class="form-group">
+            <label for="item-estoque-inicial">Estoque Inicial (1 = Peça Única)</label>
+            <input type="number" min="1" step="1" id="item-estoque-inicial" value="1" required />
+          </div>
+          <div class="form-group">
+            <label for="item-estoque-atual">Estoque Atual</label>
+            <input type="number" min="0" step="1" id="item-estoque-atual" value="1" required />
+          </div>
+        </div>
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="item-stock">Permissão Manual de Compra</label>
+            <select id="item-stock">
+              <option value="1">Ativo (Permitir compra se houver estoque)</option>
+              <option value="0">Desativado (Fora de Estoque manual)</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="item-exclusive">Visibilidade do Item</label>
+            <select id="item-exclusive">
+              <option value="0">Visível para todos os jogadores</option>
+              <option value="1">Secreto / Exclusivo (selecionar ou cupom)</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-group hidden" id="item-visibility-wrap">
+          <label>Visível apenas para (deixe todos desmarcados para liberar só via Cupom):</label>
+          <div id="item-visibility-checkboxes" class="tags-checkbox-grid"></div>
+        </div>
+        <div class="form-group">
+          <label>Categorias (Tags)</label>
+          <div id="item-tags-checkboxes" class="tags-checkbox-grid"></div>
+        </div>
+        <div class="form-group">
+          <label for="item-image">Imagem do Item (salva em /public/uploads)</label>
+          <input type="file" id="item-image" accept="image/*" />
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-outline sfx-interactive" data-close-modal="modal-item">Cancelar</button>
+          <button type="submit" class="btn btn-gold sfx-interactive">Salvar Item</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: CUPOM (ADMIN) ==================== -->
+  <div id="modal-coupon" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-close-modal="modal-coupon"></div>
+    <div class="modal-box modal-lg">
+      <div class="modal-header">
+        <h3 id="modal-coupon-title">Novo Cupom / Código Secreto</h3>
+        <button class="btn-close sfx-interactive" data-close-modal="modal-coupon">✕</button>
+      </div>
+      <form id="form-coupon">
+        <input type="hidden" id="coupon-id" />
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="coupon-code">Código Secreto</label>
+            <input type="text" id="coupon-code" placeholder="Ex: SANGUE10" required />
+          </div>
+          <div class="form-group">
+            <label for="coupon-benefit-type">Tipo de Benefício</label>
+            <select id="coupon-benefit-type">
+              <option value="percent">% de Desconto</option>
+              <option value="fixed">Valor Fixo de Desconto (Rublos)</option>
+              <option value="unlock_item">Desbloquear Item Oculto</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-row-2">
+          <div class="form-group" id="coupon-value-group">
+            <label for="coupon-benefit-value" id="coupon-value-label">Valor (% ou Rublos)</label>
+            <input type="number" step="0.01" min="0" id="coupon-benefit-value" value="10" />
+          </div>
+          <div class="form-group hidden" id="coupon-unlock-group">
+            <label for="coupon-unlock-item">Item Oculto Desbloqueado</label>
+            <select id="coupon-unlock-item"></select>
+          </div>
+          <div class="form-group">
+            <label for="coupon-usage-rule">Regra de Uso</label>
+            <select id="coupon-usage-rule">
+              <option value="once_per_player">Uso único por jogador</option>
+              <option value="unlimited">Ilimitado</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="coupon-applies-all">Abrangência</label>
+            <select id="coupon-applies-all">
+              <option value="1">Todas as categorias</option>
+              <option value="0">Apenas categorias selecionadas</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="coupon-active">Status</label>
+            <select id="coupon-active">
+              <option value="1">Ativo</option>
+              <option value="0">Inativo</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-group hidden" id="coupon-tags-wrap">
+          <label>Categorias (Tags) Aplicáveis</label>
+          <div id="coupon-tags-checkboxes" class="tags-checkbox-grid"></div>
+        </div>
+
+        <div class="modal-actions">
+          <button type="button" class="btn btn-outline sfx-interactive" data-close-modal="modal-coupon">Cancelar</button>
+          <button type="submit" class="btn btn-gold sfx-interactive">Salvar Cupom</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: CONTRATO (ADMIN) ==================== -->
+  <div id="modal-contract" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-close-modal="modal-contract"></div>
+    <div class="modal-box modal-lg">
+      <div class="modal-header">
+        <h3 id="modal-contract-title">Novo Contrato</h3>
+        <button class="btn-close sfx-interactive" data-close-modal="modal-contract">✕</button>
+      </div>
+      <form id="form-contract">
+        <input type="hidden" id="contract-id" />
+        <div class="form-group">
+          <label for="contract-title">Título do Contrato</label>
+          <input type="text" id="contract-title" required />
+        </div>
+        <div class="form-group">
+          <label for="contract-description">Descrição / Objetivo</label>
+          <textarea id="contract-description" rows="3" required></textarea>
+        </div>
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="contract-difficulty">Dificuldade</label>
+            <select id="contract-difficulty">
+              <option value="Fácil">Fácil</option>
+              <option value="Perigoso" selected>Perigoso</option>
+              <option value="Mortal">Mortal</option>
+              <option value="Proibido">Proibido</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="contract-reward-money">Pagamento (Rublos)</label>
+            <input type="number" step="0.01" min="0" id="contract-reward-money" value="0" />
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="contract-reward-extras">Recompensas Possíveis (itens / favores)</label>
+          <input type="text" id="contract-reward-extras" placeholder="Ex: Um amuleto raro, favor do mercador..." />
+        </div>
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="contract-deadline">Prazo Limite</label>
+            <input type="text" id="contract-deadline" placeholder="Ex: Até sexta-feira às 03h00" />
+          </div>
+          <div class="form-group">
+            <label for="contract-status">Status</label>
+            <select id="contract-status">
+              <option value="open">Aberto</option>
+              <option value="closed">Encerrado</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="contract-punishment">Punição em Caso de Descumprimento</label>
+          <textarea id="contract-punishment" rows="2" placeholder="Descreva a consequência..."></textarea>
+        </div>
+        <div class="form-group">
+          <label for="contract-image">Imagem Anexada (salva em /public/uploads)</label>
+          <input type="file" id="contract-image" accept="image/*" />
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-outline sfx-interactive" data-close-modal="modal-contract">Cancelar</button>
+          <button type="submit" class="btn btn-gold sfx-interactive">Publicar Contrato</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: DETALHES DO JOGADOR (ADMIN) ==================== -->
+  <div id="modal-player-details" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-close-modal="modal-player-details"></div>
+    <div class="modal-box modal-lg">
+      <div class="modal-header">
+        <h3 id="player-details-title">Registro do Jogador</h3>
+        <button class="btn-close sfx-interactive" data-close-modal="modal-player-details">✕</button>
+      </div>
+      <div id="player-details-body"></div>
+    </div>
+  </div>
+
+  <script src="/js/audio.js"></script>
+  <script src="/js/coins.js"></script>
+  <script src="/js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,11 @@
+Coloque os seguintes arquivos de áudio nesta pasta (/public/audio):
+
+- compra.mp3              (ao finalizar compra com sucesso)
+- erro_esgotado.mp3       (ao tentar clicar ou comprar um item indisponível/esgotado)
+- remover_carrinho.mp3    (ao remover um item do carrinho)
+- notificacao_divina.mp3  (sino etéreo/som divino quando o aviso dourado do mercante aparecer)
+- hover.mp3               (ao passar o mouse em botões/cards)
+- click.mp3               (cliques gerais na interface)
+- musica_ambiente.mp3     (música de fundo em loop, estilo saferoom / Resident Evil)
+
+Obs: Caso algum arquivo ainda não esteja presente, o sistema trata o erro silenciosamente sem quebrar a loja.

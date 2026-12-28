@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 420">
+  <defs>
+    <radialGradient id="g" cx="50%" cy="48%" r="60%">
+      <stop offset="0%" stop-color="#9e0000" stop-opacity="0.65"/>
+      <stop offset="100%" stop-color="#050505"/>
+    </radialGradient>
+  </defs>
+  <rect width="640" height="420" fill="url(#g)"/>
+  <rect x="20" y="20" width="600" height="380" fill="none" stroke="#d4af37" stroke-opacity="0.35" stroke-width="2"/>
+  <g transform="translate(320,210)">
+    <rect x="-18" y="-110" width="36" height="28" rx="4" fill="#4d3219" stroke="#d4af37" stroke-width="2"/>
+    <path d="M-24 -82 h48 v38 c46 20 68 58 68 95 c0 40 -36 62 -92 62 s-92 -22 -92 -62 c0 -37 22 -75 68 -95 z" fill="#140404" stroke="#d4af37" stroke-width="4"/>
+    <path d="M-76 32 c0 28 32 50 76 50 s76 -22 76 -50 c-26 -14 -50 8 -76 -4 c-26 -12 -50 16 -76 4 z" fill="#b80000" opacity="0.9"/>
+  </g>
+  <text x="320" y="368" text-anchor="middle" fill="#d4af37" font-family="Georgia, serif" font-size="16" letter-spacing="5" opacity="0.7">EXTRATO HERBÁCEO</text>
+</svg>

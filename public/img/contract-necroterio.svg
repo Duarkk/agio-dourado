@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 380">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#140000"/>
+      <stop offset="50%" stop-color="#5c0000"/>
+      <stop offset="100%" stop-color="#090909"/>
+    </linearGradient>
+  </defs>
+  <rect width="800" height="380" fill="url(#bg)"/>
+  <rect x="22" y="22" width="756" height="336" fill="none" stroke="#d4af37" stroke-opacity="0.4" stroke-width="2"/>
+  <g transform="translate(400,175)" stroke="#d4af37" stroke-width="3" fill="none">
+    <rect x="-120" y="-70" width="240" height="140" fill="#0e0404" opacity="0.85"/>
+    <line x1="-120" y1="-20" x2="120" y2="-20" stroke-opacity="0.45"/>
+    <circle cx="0" cy="18" r="24" fill="#b80000"/>
+    <path d="M-8 18 h16 M0 10 v16" stroke="#d4af37" stroke-width="3"/>
+  </g>
+  <text x="400" y="315" text-anchor="middle" fill="#d4af37" font-family="Georgia, serif" font-size="18" letter-spacing="6" opacity="0.8">CONTRATO SELADO</text>
+</svg>
