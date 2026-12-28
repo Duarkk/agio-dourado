@@ -641,10 +641,25 @@ app.patch('/api/items/:id/stock', requireAdmin, (req, res) => {
   }
   if (req.body?.restore) {
     estoqueAtual = estoqueInicial;
+    if (estoqueAtual > 0 && req.body?.in_stock === undefined) {
+      inStock = 1;
+    }
   } else if (req.body?.delta !== undefined) {
-    estoqueAtual = Math.max(0, estoqueAtual + Math.floor(Number(req.body.delta)));
+    const delta = Math.floor(Number(req.body.delta));
+    if (!Number.isNaN(delta)) {
+      estoqueAtual = Math.max(0, estoqueAtual + delta);
+      if (delta > 0 && estoqueAtual > 0 && req.body?.in_stock === undefined) {
+        inStock = 1;
+      }
+    }
   } else if (req.body?.estoque_atual !== undefined) {
-    estoqueAtual = Math.max(0, Math.floor(Number(req.body.estoque_atual)));
+    const val = Math.floor(Number(req.body.estoque_atual));
+    if (!Number.isNaN(val)) {
+      estoqueAtual = Math.max(0, val);
+      if (estoqueAtual > 0 && req.body?.in_stock === undefined) {
+        inStock = 1;
+      }
+    }
   }
 
   db.prepare(`
@@ -1312,6 +1327,10 @@ app.use((err, req, res, next) => {
     return res.status(400).json({ error: err.message || 'Erro interno.' });
   }
   next();
+});
+
+app.all('/api/*', (req, res) => {
+  res.status(404).json({ error: `Rota da API não encontrada: ${req.method} ${req.path}` });
 });
 
 app.get('*', (req, res) => {
