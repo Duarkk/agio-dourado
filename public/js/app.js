@@ -85,6 +85,37 @@
     }, 6500);
   }
 
+  function showBalanceChangeNotification(data) {
+    const change = Number(data.change || 0);
+    if (change === 0) {
+      showDivineToast(data.title || 'O mercador atualizou seu saldo', data.message || '');
+      return;
+    }
+
+    const isCredit = change > 0;
+    const effectClass = isCredit ? 'balance-credit' : 'balance-debit';
+    document.body.classList.remove('balance-credit', 'balance-debit');
+    void document.body.offsetWidth;
+    document.body.classList.add(effectClass);
+    window.setTimeout(() => document.body.classList.remove(effectClass), 1700);
+
+    window.AgioAudio?.playSfx(isCredit ? 'notificacao_divina' : 'erro_esgotado');
+    const container = $('#toast-container');
+    const el = document.createElement('div');
+    el.className = `toast ${isCredit ? 'toast-balance-credit' : 'toast-balance-debit'}`;
+    el.innerHTML = `
+      <div class="toast-divine-title">${isCredit ? '✦ Rublos recebidos' : '⚠ Rublos retirados'}</div>
+      <div class="toast-divine-msg">${escapeHtml(data.message || '')}</div>
+    `;
+    container.appendChild(el);
+    window.setTimeout(() => {
+      el.style.opacity = '0';
+      el.style.transform = 'translateX(24px)';
+      el.style.transition = 'all 0.35s ease';
+      window.setTimeout(() => el.remove(), 360);
+    }, 6500);
+  }
+
   function openModal(id) {
     const m = document.getElementById(id);
     if (m) m.classList.remove('hidden');
@@ -147,7 +178,7 @@
         updateWalletUI();
         updateCartUI();
       }
-      showDivineToast(data.title || 'O mercador atualizou seu saldo', data.message || '');
+      showBalanceChangeNotification(data);
       if ($('#tab-profile').classList.contains('active')) loadProfile();
     });
 

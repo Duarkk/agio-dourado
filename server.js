@@ -1344,12 +1344,18 @@ app.patch('/api/admin/players/:id/balance', requireAdmin, (req, res) => {
   else newBalance = amount;
 
   newBalance = Number(Math.max(0, newBalance).toFixed(2));
+  const balanceChange = Number((newBalance - Number(player.balance)).toFixed(2));
   db.prepare('UPDATE users SET balance = ? WHERE id = ?').run(newBalance, id);
 
   broadcastToUser(id, 'balance_updated', {
-    title: 'O mercador atualizou seu saldo',
-    message: `Seu novo saldo na carteira é ${formatRublos(newBalance)}.`,
-    balance: newBalance
+    title: balanceChange > 0 ? 'Rublos adicionados à sua carteira' : balanceChange < 0 ? 'Rublos retirados da sua carteira' : 'O mercador atualizou seu saldo',
+    message: balanceChange > 0
+      ? `O mercante adicionou ${formatRublos(balanceChange)} à sua bolsa/carteira. Seu saldo agora é ${formatRublos(newBalance)}.`
+      : balanceChange < 0
+        ? `O mercante retirou ${formatRublos(Math.abs(balanceChange))} da sua bolsa/carteira. Seu saldo agora é ${formatRublos(newBalance)}.`
+        : `Seu saldo continua em ${formatRublos(newBalance)}.`,
+    balance: newBalance,
+    change: balanceChange
   });
 
   res.json({ ok: true, id, balance: newBalance });
