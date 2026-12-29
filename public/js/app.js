@@ -318,17 +318,26 @@
     }
 
     const c = state.activeCoupon;
+    const cartRules = {
+      single_item_multi_qty: 'um item em qualquer quantidade',
+      multi_item_multi_qty: 'vários itens em qualquer quantidade',
+      multi_item_single_qty: 'vários itens, uma unidade de cada',
+      single_item_single_qty: 'um item, uma unidade'
+    };
     const desc = c.benefit_type === 'percent'
       ? `${c.benefit_value}% de desconto`
       : c.benefit_type === 'fixed'
         ? `${formatMoney(c.benefit_value)} de desconto`
         : 'Item secreto desbloqueado';
 
-    shopBanner.innerHTML = `✦ Código ativo: <strong>${escapeHtml(c.code)}</strong> (${escapeHtml(desc)}) — Itens elegíveis estão iluminados em ouro.`;
+    const usageDetails = c.usage_rule === 'once_per_player'
+      ? ` — compra: ${escapeHtml(cartRules[c.cart_rule] || cartRules.multi_item_multi_qty)}`
+      : '';
+    shopBanner.innerHTML = `✦ Código ativo: <strong>${escapeHtml(c.code)}</strong> (${escapeHtml(desc)})${usageDetails} — Itens elegíveis estão iluminados em ouro.`;
     shopBanner.classList.remove('hidden');
     removeBtn.classList.remove('hidden');
 
-    cartStatus.innerHTML = `✦ Código <strong>${escapeHtml(c.code)}</strong> ativo (${escapeHtml(desc)}) <button type="button" class="btn-link" id="btn-cart-remove-coupon">Remover</button>`;
+    cartStatus.innerHTML = `✦ Código <strong>${escapeHtml(c.code)}</strong> ativo (${escapeHtml(desc)})${usageDetails} <button type="button" class="btn-link" id="btn-cart-remove-coupon">Remover</button>`;
     cartStatus.classList.remove('hidden');
     const remCart = $('#btn-cart-remove-coupon');
     if (remCart) remCart.addEventListener('click', clearActiveCoupon);
@@ -1028,6 +1037,36 @@
       $('#profile-contracts-count').textContent = data.contracts.length;
       $('#profile-reputation-title').textContent = data.user.reputation_title || 'Recém-Chegado';
       $('#profile-merchant-note').textContent = `"${data.user.merchant_note || 'Sem observações registradas.'}"`;
+      const shareInventory = $('#profile-share-inventory');
+      shareInventory.checked = Boolean(data.share_inventory);
+      shareInventory.closest('.inventory-share-toggle').classList.toggle('hidden', data.user.role !== 'player');
+
+      const inventoryBody = $('#profile-inventory-tbody');
+      if (data.inventory.length === 0) {
+        inventoryBody.innerHTML = '<tr><td colspan="4" class="muted">Nenhum item disponível no inventário.</td></tr>';
+      } else {
+        inventoryBody.innerHTML = data.inventory.map(item => `
+          <tr>
+            <td>${escapeHtml(item.item_name)}</td>
+            <td>${escapeHtml(item.last_purchased_at)}</td>
+            <td><strong>${item.quantity}</strong></td>
+            <td><button type="button" class="btn btn-outline btn-xs sfx-interactive" data-use-inventory="${escapeHtml(item.item_name)}">Dar baixa (1)</button></td>
+          </tr>
+        `).join('');
+        inventoryBody.querySelectorAll('[data-use-inventory]').forEach(button => {
+          button.addEventListener('click', async () => {
+            try {
+              await api('/api/profile/inventory/use', {
+                method: 'POST',
+                body: { item_name: button.dataset.useInventory, quantity: 1 }
+              });
+              await loadProfile();
+            } catch (err) {
+              showToast(err.message, 'error');
+            }
+          });
+        });
+      }
 
       const cList = $('#profile-contracts-list');
       if (data.contracts.length === 0) {
@@ -1273,7 +1312,15 @@
       const cats = c.applies_to_all
         ? 'Todas as categorias'
         : (c.tags.map(t => t.name).join(', ') || 'Nenhuma');
-      const rule = c.usage_rule === 'once_per_player' ? 'Uso único / jogador' : 'Ilimitado';
+      const cartRuleLabels = {
+        single_item_multi_qty: 'um item / várias unidades',
+        multi_item_multi_qty: 'vários itens / várias unidades',
+        multi_item_single_qty: 'vários itens / uma unidade cada',
+        single_item_single_qty: 'um item / uma unidade'
+      };
+      const rule = c.usage_rule === 'once_per_player'
+        ? `Uso único / jogador — ${cartRuleLabels[c.cart_rule] || cartRuleLabels.multi_item_multi_qty}`
+        : 'Ilimitado';
 
       return `
         <tr>
@@ -1328,6 +1375,7 @@
     $('#coupon-benefit-type').value = c ? c.benefit_type : 'percent';
     $('#coupon-benefit-value').value = c ? c.benefit_value : 10;
     $('#coupon-usage-rule').value = c ? c.usage_rule : 'once_per_player';
+    $('#coupon-cart-rule').value = c ? (c.cart_rule || 'multi_item_multi_qty') : 'multi_item_multi_qty';
     $('#coupon-applies-all').value = c ? (c.applies_to_all ? '1' : '0') : '1';
     $('#coupon-active').value = c ? (c.active ? '1' : '0') : '1';
 
@@ -1595,12 +1643,19 @@
           const purchasesHtml = data.purchases.length
             ? data.purchases.map(pr => `<li><strong>${escapeHtml(pr.item_name)}</strong> (${pr.quantity}x) — ${formatMoney(pr.total_price)} <small class="muted">${escapeHtml(pr.purchased_at)}</small></li>`).join('')
             : '<li class="muted">Nenhuma compra ainda.</li>';
+          const inventoryHtml = data.player.share_inventory
+            ? (data.inventory.length
+              ? data.inventory.map(item => `<li><strong>${escapeHtml(item.item_name)}</strong> — ${item.quantity} un. <small class="muted">Última compra: ${escapeHtml(item.last_purchased_at)}</small></li>`).join('')
+              : '<li class="muted">Nenhum item disponível no inventário.</li>')
+            : '<li class="muted">O jogador não autorizou a visualização do inventário.</li>';
           const contractsHtml = data.contracts.length
             ? data.contracts.map(c => `<li><strong>${escapeHtml(c.title)}</strong> (${escapeHtml(c.difficulty)}) — ${formatMoney(c.reward_money)} <small class="muted">${escapeHtml(c.accepted_at)}</small></li>`).join('')
             : '<li class="muted">Nenhum contrato aceito ainda.</li>';
 
           $('#player-details-body').innerHTML = `
             <p><strong>Saldo atual:</strong> <span class="gold-text">${formatMoney(data.player.balance)}</span></p>
+            <h4 class="gold-text mt-20">Inventário Atual</h4>
+            <ul>${inventoryHtml}</ul>
             <h4 class="gold-text mt-20">Compras</h4>
             <ul>${purchasesHtml}</ul>
             <h4 class="gold-text mt-20">Contratos Aceitos</h4>
@@ -1716,6 +1771,25 @@
 
     $$('.nav-tab').forEach(btn => {
       btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+    });
+
+    $$('.profile-section-tab').forEach(btn => {
+      btn.addEventListener('click', () => {
+        $$('.profile-section-tab').forEach(tab => tab.classList.toggle('active', tab === btn));
+        $$('.profile-section-panel').forEach(panel => panel.classList.toggle('active', panel.id === `profile-section-${btn.dataset.profileSection}`));
+      });
+    });
+    $('#profile-share-inventory').addEventListener('change', async (event) => {
+      try {
+        await api('/api/profile/inventory-visibility', {
+          method: 'PATCH',
+          body: { share_inventory: event.target.checked }
+        });
+        showToast(event.target.checked ? 'O Mestre agora pode ver seu inventário.' : 'Seu inventário está privado para o Mestre.', 'success');
+      } catch (err) {
+        event.target.checked = !event.target.checked;
+        showToast(err.message, 'error');
+      }
     });
 
     $$('.admin-tab').forEach(btn => {
@@ -1853,6 +1927,7 @@
         unlock_item_id: $('#coupon-benefit-type').value === 'unlock_item' ? Number($('#coupon-unlock-item').value) : null,
         applies_to_all: $('#coupon-applies-all').value === '1',
         usage_rule: $('#coupon-usage-rule').value,
+        cart_rule: $('#coupon-cart-rule').value,
         active: $('#coupon-active').value === '1',
         tag_ids: tagIds
       };

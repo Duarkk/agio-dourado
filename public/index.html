@@ -211,6 +211,53 @@
           </div>
         </div>
 
+        <div class="profile-section-tabs" role="tablist" aria-label="Seções do perfil">
+          <button type="button" class="profile-section-tab active" data-profile-section="inventory">Itens que possuo</button>
+          <button type="button" class="profile-section-tab" data-profile-section="purchases">Histórico de Compras</button>
+        </div>
+
+        <section id="profile-section-inventory" class="profile-section-panel active">
+          <div class="card-dark">
+            <div class="card-header-line">
+              <div>
+                <h3>Inventário Atual</h3>
+                <p class="section-sub">Itens comprados que ainda estão disponíveis. Use “Dar baixa” quando consumir uma unidade.</p>
+              </div>
+            </div>
+            <label class="inventory-share-toggle">
+              <input type="checkbox" id="profile-share-inventory" />
+              <span>Permitir que o Mestre visualize meu inventário atual</span>
+            </label>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr><th>Item</th><th>Última compra</th><th>Quantidade atual</th><th></th></tr></thead>
+                <tbody id="profile-inventory-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <section id="profile-section-purchases" class="profile-section-panel">
+          <div class="card-dark">
+            <div class="card-header-line">
+              <h3>Histórico de Compras</h3>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Item</th>
+                    <th>Data / Hora</th>
+                    <th>Qtd. Comprada</th>
+                    <th>Valor Pago</th>
+                  </tr>
+                </thead>
+                <tbody id="profile-purchases-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
         <div class="profile-grid">
           <div class="card-dark merchant-eval-card">
             <div class="card-header-line">
@@ -231,24 +278,6 @@
           </div>
         </div>
 
-        <div class="card-dark mt-24">
-          <div class="card-header-line">
-            <h3>Histórico de Compras</h3>
-          </div>
-          <div class="table-wrap">
-            <table class="data-table">
-              <thead>
-                <tr>
-                  <th>Item</th>
-                  <th>Data / Hora</th>
-                  <th>Qtd. Comprada</th>
-                  <th>Valor Pago</th>
-                </tr>
-              </thead>
-              <tbody id="profile-purchases-tbody"></tbody>
-            </table>
-          </div>
-        </div>
       </section>
 
       <!-- ========== ABA: PAINEL DO MESTRE ========== -->
@@ -641,6 +670,16 @@
         </div>
 
         <div class="form-row-2">
+          <div class="form-group">
+            <label for="coupon-cart-rule">Itens permitidos na compra</label>
+            <select id="coupon-cart-rule">
+              <option value="single_item_multi_qty">Um único item, em qualquer quantidade</option>
+              <option value="multi_item_multi_qty">Vários itens, em qualquer quantidade</option>
+              <option value="multi_item_single_qty">Vários itens, uma unidade de cada</option>
+              <option value="single_item_single_qty">Um único item, uma unidade</option>
+            </select>
+            <small class="muted">Aplicada quando a regra acima for “Uso único por jogador”.</small>
+          </div>
           <div class="form-group">
             <label for="coupon-applies-all">Abrangência</label>
             <select id="coupon-applies-all">

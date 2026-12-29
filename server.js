@@ -163,7 +163,7 @@ setInterval(() => {
 function getSessionUser(req) {
   if (!req.session || !req.session.userId) return null;
   const user = db.prepare(`
-    SELECT id, username, display_name, role, balance, reputation_title, merchant_note, created_at
+    SELECT id, username, display_name, role, balance, reputation_title, merchant_note, created_at, share_inventory
     FROM users WHERE id = ?
   `).get(req.session.userId);
   return user || null;
@@ -696,11 +696,16 @@ app.post('/api/admin/coupons', requireAdmin, (req, res) => {
   const unlockItemId = req.body?.unlock_item_id ? Number(req.body.unlock_item_id) : null;
   const appliesToAll = req.body?.applies_to_all ? 1 : 0;
   const usageRule = req.body?.usage_rule === 'unlimited' ? 'unlimited' : 'once_per_player';
+  const validCartRules = ['single_item_multi_qty', 'multi_item_multi_qty', 'multi_item_single_qty', 'single_item_single_qty'];
+  const cartRule = req.body?.cart_rule || 'multi_item_multi_qty';
   const active = req.body?.active === false || req.body?.active === 0 ? 0 : 1;
   const tagIds = parseIdArray(req.body?.tag_ids);
 
   if (!code || !['percent', 'fixed', 'unlock_item'].includes(benefitType)) {
     return res.status(400).json({ error: 'Informe código e tipo de benefício válido.' });
+  }
+  if (!validCartRules.includes(cartRule)) {
+    return res.status(400).json({ error: 'Selecione uma regra de composição válida para o carrinho.' });
   }
   if (benefitType === 'unlock_item' && !unlockItemId) {
     return res.status(400).json({ error: 'Selecione qual item oculto este cupom desbloqueia.' });
@@ -708,9 +713,9 @@ app.post('/api/admin/coupons', requireAdmin, (req, res) => {
 
   try {
     const info = db.prepare(`
-      INSERT INTO coupons (code, benefit_type, benefit_value, unlock_item_id, applies_to_all, usage_rule, active)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
-    `).run(code, benefitType, benefitValue, unlockItemId, appliesToAll, usageRule, active);
+      INSERT INTO coupons (code, benefit_type, benefit_value, unlock_item_id, applies_to_all, usage_rule, cart_rule, active)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(code, benefitType, benefitValue, unlockItemId, appliesToAll, usageRule, cartRule, active);
     const couponId = Number(info.lastInsertRowid);
 
     if (!appliesToAll && tagIds.length > 0) {
@@ -735,14 +740,19 @@ app.put('/api/admin/coupons/:id', requireAdmin, (req, res) => {
   const unlockItemId = req.body?.unlock_item_id !== undefined ? (req.body.unlock_item_id ? Number(req.body.unlock_item_id) : null) : existing.unlock_item_id;
   const appliesToAll = req.body?.applies_to_all !== undefined ? (req.body.applies_to_all ? 1 : 0) : existing.applies_to_all;
   const usageRule = req.body?.usage_rule !== undefined ? (req.body.usage_rule === 'unlimited' ? 'unlimited' : 'once_per_player') : existing.usage_rule;
+  const validCartRules = ['single_item_multi_qty', 'multi_item_multi_qty', 'multi_item_single_qty', 'single_item_single_qty'];
+  const cartRule = req.body?.cart_rule !== undefined
+    ? (validCartRules.includes(req.body.cart_rule) ? req.body.cart_rule : null)
+    : (existing.cart_rule || 'multi_item_multi_qty');
+  if (!cartRule) return res.status(400).json({ error: 'Selecione uma regra de composição válida para o carrinho.' });
   const active = req.body?.active !== undefined ? (req.body.active ? 1 : 0) : existing.active;
 
   try {
     db.prepare(`
       UPDATE coupons
-      SET code = ?, benefit_type = ?, benefit_value = ?, unlock_item_id = ?, applies_to_all = ?, usage_rule = ?, active = ?
+      SET code = ?, benefit_type = ?, benefit_value = ?, unlock_item_id = ?, applies_to_all = ?, usage_rule = ?, cart_rule = ?, active = ?
       WHERE id = ?
-    `).run(code, benefitType, benefitValue, unlockItemId, appliesToAll, usageRule, active, id);
+    `).run(code, benefitType, benefitValue, unlockItemId, appliesToAll, usageRule, cartRule, active, id);
 
     if (req.body?.tag_ids !== undefined || req.body?.applies_to_all !== undefined) {
       db.prepare('DELETE FROM coupon_tags WHERE coupon_id = ?').run(id);
@@ -813,6 +823,8 @@ app.post('/api/coupons/validate', requireAuth, (req, res) => {
         benefit_type: coupon.benefit_type,
         benefit_value: coupon.benefit_value,
         applies_to_all: coupon.applies_to_all,
+        usage_rule: coupon.usage_rule,
+        cart_rule: coupon.cart_rule || 'multi_item_multi_qty',
         tag_ids: coupon.tag_ids
       },
       message: `Segredo revelado! O item "${item.name}" agora aparece na sua loja.`
@@ -831,6 +843,8 @@ app.post('/api/coupons/validate', requireAuth, (req, res) => {
       benefit_type: coupon.benefit_type,
       benefit_value: coupon.benefit_value,
       applies_to_all: coupon.applies_to_all,
+      usage_rule: coupon.usage_rule,
+      cart_rule: coupon.cart_rule || 'multi_item_multi_qty',
       tag_ids: coupon.tag_ids
     },
     message: `Código aceito pelo mercador — ${label} aplicado nos itens elegíveis.`
@@ -862,6 +876,17 @@ app.post('/api/purchases/checkout', requireAuth, (req, res) => {
     return res.status(400).json({ error: 'Sua sacola está vazia.' });
   }
 
+  const quantitiesByItem = new Map();
+  for (const entry of cart) {
+    const itemId = Number(entry?.id);
+    const quantity = Number(entry?.quantity);
+    if (!Number.isInteger(itemId) || itemId <= 0 || !Number.isInteger(quantity) || quantity <= 0) {
+      return res.status(400).json({ error: 'A sacola contém uma quantidade ou item inválido.' });
+    }
+    quantitiesByItem.set(itemId, (quantitiesByItem.get(itemId) || 0) + quantity);
+  }
+  const normalizedCart = [...quantitiesByItem].map(([id, quantity]) => ({ id, quantity }));
+
   let coupon = null;
   if (couponCode) {
     coupon = getCouponByCode(couponCode);
@@ -874,15 +899,27 @@ app.post('/api/purchases/checkout', requireAuth, (req, res) => {
         return res.status(409).json({ error: 'Você já utilizou este código secreto.' });
       }
     }
+    const rule = coupon.cart_rule || 'multi_item_multi_qty';
+    const singleItem = rule === 'single_item_multi_qty' || rule === 'single_item_single_qty';
+    const singleUnit = rule === 'multi_item_single_qty' || rule === 'single_item_single_qty';
+    if (coupon.usage_rule === 'once_per_player' && ((singleItem && normalizedCart.length !== 1) || (singleUnit && normalizedCart.some(item => item.quantity !== 1)))) {
+      const ruleLabels = {
+        single_item_multi_qty: 'um único item, em qualquer quantidade',
+        multi_item_multi_qty: 'vários itens, em qualquer quantidade',
+        multi_item_single_qty: 'vários itens, uma unidade de cada',
+        single_item_single_qty: 'um único item, uma unidade'
+      };
+      return res.status(400).json({ error: `Este cupom permite comprar ${ruleLabels[rule]}. Ajuste a sacola para usá-lo.` });
+    }
   }
 
   let originalTotal = 0;
   let finalTotal = 0;
   const resolvedItems = [];
 
-  for (const entry of cart) {
+  for (const entry of normalizedCart) {
     const itemId = Number(entry.id);
-    const qty = Math.max(1, Math.floor(Number(entry.quantity) || 1));
+    const qty = entry.quantity;
     const item = getItemById(itemId);
     if (!item) {
       return res.status(400).json({ error: 'Um dos itens na sacola não existe mais.' });
@@ -922,6 +959,13 @@ app.post('/api/purchases/checkout', requireAuth, (req, res) => {
 
   try {
     db.exec('BEGIN IMMEDIATE');
+    if (coupon && coupon.usage_rule === 'once_per_player') {
+      const alreadyUsed = db.prepare('SELECT id FROM coupon_usages WHERE coupon_id = ? AND user_id = ?').get(coupon.id, req.user.id);
+      if (alreadyUsed) {
+        db.exec('ROLLBACK');
+        return res.status(409).json({ error: 'Você já utilizou este código secreto.' });
+      }
+    }
     const freshUser = db.prepare('SELECT balance FROM users WHERE id = ?').get(req.user.id);
     if (!freshUser || Number(freshUser.balance) < finalTotal) {
       db.exec('ROLLBACK');
@@ -1005,6 +1049,14 @@ app.get('/api/profile', requireAuth, (req, res) => {
   `).all(user.id);
 
   const totalSpent = purchases.reduce((acc, p) => acc + Number(p.total_price || 0), 0);
+  const inventory = db.prepare(`
+    SELECT item_name, item_image, SUM(quantity - quantity_used) AS quantity,
+           MAX(purchased_at) AS last_purchased_at
+    FROM purchases
+    WHERE user_id = ? AND quantity > quantity_used
+    GROUP BY item_name, item_image
+    ORDER BY last_purchased_at DESC, item_name ASC
+  `).all(user.id);
 
   const acceptedContracts = db.prepare(`
     SELECT c.*, ca.accepted_at
@@ -1018,8 +1070,60 @@ app.get('/api/profile', requireAuth, (req, res) => {
     user,
     total_spent: Number(totalSpent.toFixed(2)),
     purchases,
+    inventory,
+    share_inventory: Boolean(user.share_inventory),
     contracts: acceptedContracts
   });
+});
+
+app.patch('/api/profile/inventory-visibility', requireAuth, (req, res) => {
+  if (req.user.role !== 'player') return res.status(403).json({ error: 'Apenas jogadores podem alterar a visibilidade do inventário.' });
+  const shareInventory = req.body?.share_inventory ? 1 : 0;
+  db.prepare('UPDATE users SET share_inventory = ? WHERE id = ?').run(shareInventory, req.user.id);
+  res.json({ ok: true, share_inventory: Boolean(shareInventory) });
+});
+
+app.post('/api/profile/inventory/use', requireAuth, (req, res) => {
+  if (req.user.role !== 'player') return res.status(403).json({ error: 'Apenas jogadores podem dar baixa no próprio inventário.' });
+  const itemName = String(req.body?.item_name || '');
+  const quantity = Number(req.body?.quantity ?? 1);
+  if (!itemName || !Number.isInteger(quantity) || quantity < 1) return res.status(400).json({ error: 'Informe um item e uma quantidade válida.' });
+
+  try {
+    db.exec('BEGIN IMMEDIATE');
+    let remaining = quantity;
+    const purchases = db.prepare(`
+      SELECT id, quantity, quantity_used
+      FROM purchases
+      WHERE user_id = ? AND item_name = ? AND quantity > quantity_used
+      ORDER BY purchased_at ASC, id ASC
+    `).all(req.user.id, itemName);
+    const available = purchases.reduce((sum, purchase) => sum + purchase.quantity - purchase.quantity_used, 0);
+    if (available < quantity) {
+      db.exec('ROLLBACK');
+      return res.status(400).json({ error: 'Você não possui essa quantidade disponível no inventário.' });
+    }
+    const updateUsed = db.prepare('UPDATE purchases SET quantity_used = quantity_used + ? WHERE id = ?');
+    for (const purchase of purchases) {
+      const used = Math.min(remaining, purchase.quantity - purchase.quantity_used);
+      updateUsed.run(used, purchase.id);
+      remaining -= used;
+      if (remaining === 0) break;
+    }
+    db.exec('COMMIT');
+    const inventory = db.prepare(`
+      SELECT item_name, item_image, SUM(quantity - quantity_used) AS quantity,
+             MAX(purchased_at) AS last_purchased_at
+      FROM purchases
+      WHERE user_id = ? AND quantity > quantity_used
+      GROUP BY item_name, item_image
+      ORDER BY last_purchased_at DESC, item_name ASC
+    `).all(req.user.id);
+    res.json({ ok: true, inventory });
+  } catch (err) {
+    try { db.exec('ROLLBACK'); } catch (_) {}
+    return res.status(500).json({ error: 'Erro ao atualizar o inventário.' });
+  }
 });
 
 app.patch('/api/profile/name', requireAuth, (req, res) => {
@@ -1177,15 +1281,18 @@ app.post('/api/admin/players', requireAdmin, (req, res) => {
   const reputationTitle = String(req.body?.reputation_title || 'Recém-Chegado').trim() || 'Recém-Chegado';
   const merchantNote = String(req.body?.merchant_note || 'Ainda não troquei palavras suficientes com esta alma para julgar seu valor.').trim();
 
-  if (!username || !password) {
-    return res.status(400).json({ error: 'Usuário e senha são obrigatórios.' });
+  if (!username || !password || displayName.length < 2 || displayName.length > 60) {
+    return res.status(400).json({ error: 'Informe usuário e senha, e um nome de jogador entre 2 e 60 caracteres.' });
   }
 
+  if (db.prepare('SELECT id FROM users WHERE username = ? COLLATE NOCASE').get(username)) {
+    return res.status(409).json({ error: 'Este nome de usuário já existe.' });
+  }
   try {
     const hash = bcrypt.hashSync(password, 10);
     const info = db.prepare(`
-      INSERT INTO users (username, display_name, password_hash, role, balance, reputation_title, merchant_note)
-      VALUES (?, ?, ?, 'player', ?, ?, ?)
+      INSERT INTO users (username, display_name, password_hash, role, balance, reputation_title, merchant_note, created_at)
+      VALUES (?, ?, ?, 'player', ?, ?, ?, datetime('now', 'localtime'))
     `).run(username, displayName, hash, balance, reputationTitle, merchantNote);
 
     const created = db.prepare(`
@@ -1194,7 +1301,11 @@ app.post('/api/admin/players', requireAdmin, (req, res) => {
     `).get(Number(info.lastInsertRowid));
     res.status(201).json({ ...created, total_spent: 0, contracts_count: 0 });
   } catch (err) {
-    return res.status(409).json({ error: 'Este nome de usuário já existe.' });
+    if (err.code === 'SQLITE_CONSTRAINT_UNIQUE') {
+      return res.status(409).json({ error: 'Este nome de usuário já existe.' });
+    }
+    console.error('Erro ao criar perfil de jogador:', err);
+    return res.status(500).json({ error: 'Não foi possível salvar o perfil do jogador.' });
   }
 });
 
@@ -1297,12 +1408,20 @@ app.patch('/api/admin/change-password', requireAdmin, (req, res) => {
 app.get('/api/admin/players/:id/details', requireAdmin, (req, res) => {
   const id = Number(req.params.id);
   const player = db.prepare(`
-    SELECT id, username, display_name, balance, reputation_title, merchant_note, created_at
+    SELECT id, username, display_name, balance, reputation_title, merchant_note, created_at, share_inventory
     FROM users WHERE id = ? AND role = 'player'
   `).get(id);
   if (!player) return res.status(404).json({ error: 'Jogador não encontrado.' });
 
   const purchases = db.prepare('SELECT * FROM purchases WHERE user_id = ? ORDER BY id DESC').all(id);
+  const inventory = player.share_inventory ? db.prepare(`
+    SELECT item_name, item_image, SUM(quantity - quantity_used) AS quantity,
+           MAX(purchased_at) AS last_purchased_at
+    FROM purchases
+    WHERE user_id = ? AND quantity > quantity_used
+    GROUP BY item_name, item_image
+    ORDER BY last_purchased_at DESC, item_name ASC
+  `).all(id) : [];
   const contracts = db.prepare(`
     SELECT c.id, c.title, c.difficulty, c.reward_money, c.status, ca.accepted_at
     FROM contract_acceptances ca
@@ -1311,7 +1430,7 @@ app.get('/api/admin/players/:id/details', requireAdmin, (req, res) => {
     ORDER BY ca.accepted_at DESC
   `).all(id);
 
-  res.json({ player, purchases, contracts });
+  res.json({ player: { ...player, share_inventory: Boolean(player.share_inventory) }, purchases, inventory, contracts });
 });
 
 app.get('/api/admin/activity-logs', requireAdmin, (req, res) => {

@@ -164,6 +164,25 @@ function initDatabase() {
   ensureColumn('items', 'estoque_inicial', 'INTEGER NOT NULL DEFAULT 1');
   ensureColumn('items', 'estoque_atual', 'INTEGER NOT NULL DEFAULT 1');
   ensureColumn('items', 'is_exclusive', 'INTEGER NOT NULL DEFAULT 0');
+  ensureColumn('users', 'display_name', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn('users', 'password_hash', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn('users', 'role', "TEXT NOT NULL DEFAULT 'player'");
+  ensureColumn('users', 'balance', 'REAL NOT NULL DEFAULT 0');
+  ensureColumn('users', 'reputation_title', "TEXT NOT NULL DEFAULT 'Recém-Chegado'");
+  ensureColumn('users', 'merchant_note', "TEXT NOT NULL DEFAULT 'Ainda não troquei palavras suficientes com esta alma para julgar seu valor.'");
+  ensureColumn('users', 'created_at', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn('users', 'share_inventory', 'INTEGER NOT NULL DEFAULT 0');
+  ensureColumn('purchases', 'quantity_used', 'INTEGER NOT NULL DEFAULT 0');
+  ensureColumn('coupons', 'cart_rule', "TEXT NOT NULL DEFAULT 'multi_item_multi_qty' CHECK(cart_rule IN ('single_item_multi_qty', 'multi_item_multi_qty', 'multi_item_single_qty', 'single_item_single_qty'))");
+  const duplicateUsernames = db.prepare(`
+    SELECT 1 FROM users
+    GROUP BY username COLLATE NOCASE
+    HAVING COUNT(*) > 1
+    LIMIT 1
+  `).get();
+  if (!duplicateUsernames) {
+    db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username_nocase ON users(username COLLATE NOCASE)');
+  }
 
   // Seed Mestre (Admin único)
   const adminUser = process.env.ADMIN_USER || 'mestre';
