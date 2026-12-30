@@ -19,133 +19,38 @@
 
   const $ = (sel) => document.querySelector(sel);
   const $$ = (sel) => Array.from(document.querySelectorAll(sel));
-  let itemCropSelections = [];
+  let itemImagePreviewUrls = [];
 
-  function clearItemCropSelections() {
-    itemCropSelections.forEach(crop => URL.revokeObjectURL(crop.url));
-    itemCropSelections = [];
-    $('#item-image-crop-grid').innerHTML = '';
+  function clearItemImagePreviews() {
+    itemImagePreviewUrls.forEach(url => URL.revokeObjectURL(url));
+    itemImagePreviewUrls = [];
+    $('#item-image-preview-grid').innerHTML = '';
   }
 
-  function getItemCropRect(crop) {
-    const ratio = 4 / 3;
-    const width = Math.min(crop.image.naturalWidth, crop.image.naturalHeight * ratio) / crop.zoom;
-    const height = width / ratio;
-    const maxX = Math.max(0, crop.image.naturalWidth - width);
-    const maxY = Math.max(0, crop.image.naturalHeight - height);
-    return {
-      x: maxX * crop.offsetX,
-      y: maxY * crop.offsetY,
-      width,
-      height
-    };
-  }
-
-  function drawItemCropPreview(index) {
-    const crop = itemCropSelections[index];
-    const canvas = $(`[data-item-crop-canvas="${index}"]`);
-    if (!crop || !canvas || !crop.image.naturalWidth) return;
-
-    const rect = getItemCropRect(crop);
-    const context = canvas.getContext('2d');
-    context.clearRect(0, 0, canvas.width, canvas.height);
-    context.drawImage(crop.image, rect.x, rect.y, rect.width, rect.height, 0, 0, canvas.width, canvas.height);
-  }
-
-  function createItemCropEditors(files) {
-    clearItemCropSelections();
+  function createItemImagePreviews(files) {
+    clearItemImagePreviews();
     if (files.length > 3) {
       $('#item-images').value = '';
       showToast('Cada item pode ter até 3 imagens.', 'error');
       return;
     }
 
-    const grid = $('#item-image-crop-grid');
+    const grid = $('#item-image-preview-grid');
+    const ratioClass = $('#item-image-ratio').value === '9:16'
+      ? 'image-preview-portrait'
+      : 'image-preview-square';
     files.forEach((file, index) => {
       const url = URL.createObjectURL(file);
-      const image = new Image();
-      const crop = { file, url, image, loaded: false, loadError: null, zoom: 1, offsetX: 0.5, offsetY: 0.5 };
-      itemCropSelections.push(crop);
+      itemImagePreviewUrls.push(url);
       grid.insertAdjacentHTML('beforeend', `
-        <div class="item-crop-card">
+        <div class="item-preview-card">
           <div class="item-crop-heading">Imagem ${index + 1} de ${files.length}</div>
-          <canvas width="360" height="270" data-item-crop-canvas="${index}" aria-label="Prévia do recorte da imagem ${index + 1}"></canvas>
-          <div class="item-crop-controls">
-            <label for="item-crop-zoom-${index}">Zoom</label>
-            <input id="item-crop-zoom-${index}" type="range" min="1" max="3" step="0.01" value="1" />
-            <button type="button" class="btn btn-outline btn-sm" data-reset-item-crop="${index}">Centralizar</button>
+          <div class="item-image-preview ${ratioClass}">
+            <img src="${url}" alt="Prévia completa de ${escapeHtml(file.name)}" />
           </div>
-          <small class="muted item-crop-filename">${escapeHtml(file.name)} — arraste a imagem para ajustar</small>
+          <small class="muted item-crop-filename">${escapeHtml(file.name)}</small>
         </div>
       `);
-
-      image.onload = () => {
-        crop.loaded = true;
-        drawItemCropPreview(index);
-      };
-      image.onerror = () => {
-        crop.loadError = new Error(`Não foi possível abrir "${file.name}".`);
-        showToast(crop.loadError.message, 'error');
-      };
-      image.src = url;
-
-      const canvas = $(`[data-item-crop-canvas="${index}"]`);
-      let drag = null;
-      canvas.addEventListener('pointerdown', event => {
-        drag = { x: event.clientX, y: event.clientY, offsetX: crop.offsetX, offsetY: crop.offsetY };
-        canvas.setPointerCapture(event.pointerId);
-      });
-      canvas.addEventListener('pointermove', event => {
-        if (!drag || !image.naturalWidth) return;
-        const rect = getItemCropRect(crop);
-        const maxX = Math.max(1, image.naturalWidth - rect.width);
-        const maxY = Math.max(1, image.naturalHeight - rect.height);
-        crop.offsetX = Math.max(0, Math.min(1, drag.offsetX - ((event.clientX - drag.x) * rect.width / canvas.clientWidth) / maxX));
-        crop.offsetY = Math.max(0, Math.min(1, drag.offsetY - ((event.clientY - drag.y) * rect.height / canvas.clientHeight) / maxY));
-        drawItemCropPreview(index);
-      });
-      canvas.addEventListener('pointerup', () => { drag = null; });
-      canvas.addEventListener('pointercancel', () => { drag = null; });
-
-      $(`#item-crop-zoom-${index}`).addEventListener('input', event => {
-        crop.zoom = Number(event.target.value);
-        drawItemCropPreview(index);
-      });
-      $(`[data-reset-item-crop="${index}"]`).addEventListener('click', () => {
-        crop.zoom = 1;
-        crop.offsetX = 0.5;
-        crop.offsetY = 0.5;
-        $(`#item-crop-zoom-${index}`).value = '1';
-        drawItemCropPreview(index);
-      });
-    });
-  }
-
-  async function createCroppedItemFile(crop) {
-    if (crop.loadError) throw crop.loadError;
-    if (!crop.loaded) {
-      await new Promise((resolve, reject) => {
-        crop.image.addEventListener('load', resolve, { once: true });
-        crop.image.addEventListener('error', () => reject(new Error(`Não foi possível abrir "${crop.file.name}".`)), { once: true });
-      });
-    }
-
-    return new Promise((resolve, reject) => {
-      const canvas = document.createElement('canvas');
-      canvas.width = 1200;
-      canvas.height = 900;
-      const context = canvas.getContext('2d');
-      const rect = getItemCropRect(crop);
-      context.drawImage(crop.image, rect.x, rect.y, rect.width, rect.height, 0, 0, canvas.width, canvas.height);
-      canvas.toBlob(blob => {
-        if (!blob) {
-          reject(new Error(`Não foi possível gerar o recorte de "${crop.file.name}".`));
-          return;
-        }
-        const baseName = crop.file.name.replace(/\.[^.]+$/, '');
-        const extension = blob.type === 'image/webp' ? 'webp' : 'png';
-        resolve(new File([blob], `${baseName}-recortada.${extension}`, { type: blob.type }));
-      }, 'image/webp', 0.92);
     });
   }
 
@@ -247,12 +152,20 @@
 
   function openModal(id) {
     const m = document.getElementById(id);
-    if (m) m.classList.remove('hidden');
+    if (m) {
+      m.classList.remove('hidden');
+      document.documentElement.classList.add('modal-open');
+    }
   }
 
   function closeModal(id) {
     const m = document.getElementById(id);
-    if (m) m.classList.add('hidden');
+    if (m) {
+      m.classList.add('hidden');
+      if (!document.querySelector('.modal:not(.hidden)')) {
+        document.documentElement.classList.remove('modal-open');
+      }
+    }
   }
 
   function saveCart() {
@@ -642,8 +555,8 @@
 
     return `
       <article class="item-card ${oosClass} ${couponGlowClass}" data-card-item="${item.id}" data-in-stock="${stock.available ? '1' : '0'}">
-        <div class="item-image-wrap" data-gallery-images="${escapeHtml(JSON.stringify(itemImages))}">
-          <img class="${item.image_fit === 'contain' ? 'image-fit-contain' : 'image-fit-cover'}" data-item-gallery-image src="${escapeHtml(itemImages[0])}" alt="${escapeHtml(item.name)}" loading="lazy" />
+        <div class="item-image-wrap" data-image-ratio="${item.image_ratio === '9:16' ? '9:16' : '1:1'}" data-gallery-images="${escapeHtml(JSON.stringify(itemImages))}">
+          <img class="image-fit-contain" data-item-gallery-image src="${escapeHtml(itemImages[0])}" alt="${escapeHtml(item.name)}" loading="lazy" />
           ${galleryControls}
           ${stockBadge}
           ${stampHtml}
@@ -813,7 +726,7 @@
       : '';
 
     $('#inspect-content').innerHTML = `
-      <div class="inspect-media ${stock.available ? '' : 'out-of-stock'}" data-gallery-images="${escapeHtml(JSON.stringify(itemImages))}">
+      <div class="inspect-media ${stock.available ? '' : 'out-of-stock'}" data-image-ratio="${item.image_ratio === '9:16' ? '9:16' : '1:1'}" data-gallery-images="${escapeHtml(JSON.stringify(itemImages))}">
         <img data-inspect-gallery-image src="${escapeHtml(itemImages[0])}" alt="${escapeHtml(item.name)}" />
         ${galleryControls}
         ${stock.stamp ? `<div class="sold-stamp">${escapeHtml(stock.stamp)}</div>` : ''}
@@ -1472,14 +1385,14 @@
     $('#item-description').value = item ? item.description : '';
     $('#item-effects').value = item ? (item.effects || '') : '';
     $('#item-history-lore').value = item ? (item.history_lore || '') : '';
+    $('#item-image-ratio').value = item?.image_ratio === '9:16' ? '9:16' : '1:1';
     $('#item-price').value = item ? item.price : '';
     $('#item-estoque-inicial').value = item ? (item.estoque_inicial ?? 1) : 1;
     $('#item-estoque-atual').value = item ? (item.estoque_atual ?? 1) : 1;
     $('#item-stock').value = item ? (item.in_stock ? '1' : '0') : '1';
     $('#item-exclusive').value = item ? (item.is_exclusive ? '1' : '0') : '0';
-    clearItemCropSelections();
+    clearItemImagePreviews();
     $('#item-images').value = '';
-    $('#item-image-fit').value = item ? (item.image_fit === 'contain' ? 'contain' : 'cover') : 'contain';
     const currentGallery = $('#item-image-current-gallery');
     const currentImages = item?.images?.length ? item.images : (item?.image_url ? [item.image_url] : []);
     currentGallery.innerHTML = currentImages.map((url, index) => `
@@ -2102,7 +2015,10 @@
       $('#item-visibility-wrap').classList.toggle('hidden', $('#item-exclusive').value !== '1');
     });
     $('#item-images').addEventListener('change', () => {
-      createItemCropEditors(Array.from($('#item-images').files || []));
+      createItemImagePreviews(Array.from($('#item-images').files || []));
+    });
+    $('#item-image-ratio').addEventListener('change', () => {
+      createItemImagePreviews(Array.from($('#item-images').files || []));
     });
     $('#btn-new-item').addEventListener('click', () => openItemModal(null));
     $('#form-item').addEventListener('submit', async (e) => {
@@ -2113,12 +2029,12 @@
       fd.append('description', $('#item-description').value.trim());
       fd.append('effects', $('#item-effects').value.trim());
       fd.append('history_lore', $('#item-history-lore').value.trim());
+      fd.append('image_ratio', $('#item-image-ratio').value);
       fd.append('price', $('#item-price').value);
       fd.append('estoque_inicial', $('#item-estoque-inicial').value);
       fd.append('estoque_atual', $('#item-estoque-atual').value);
       fd.append('in_stock', $('#item-stock').value);
       fd.append('is_exclusive', $('#item-exclusive').value);
-      fd.append('image_fit', $('#item-image-fit').value);
 
       const tagIds = Array.from($('#item-tags-checkboxes').querySelectorAll('input:checked')).map(cb => Number(cb.value));
       fd.append('tag_ids', JSON.stringify(tagIds));
@@ -2127,13 +2043,12 @@
       fd.append('visible_user_ids', JSON.stringify(visIds));
 
       try {
-        const croppedImages = await Promise.all(itemCropSelections.map(createCroppedItemFile));
-        croppedImages.forEach(file => fd.append('images', file));
+        Array.from($('#item-images').files || []).forEach(file => fd.append('images', file));
         await api(id ? `/api/items/${id}` : '/api/items', {
           method: id ? 'PUT' : 'POST',
           body: fd
         });
-        clearItemCropSelections();
+        clearItemImagePreviews();
         $('#item-images').value = '';
         closeModal('modal-item');
         showToast(id ? 'Item atualizado!' : 'Novo item adicionado ao acervo!', 'success');

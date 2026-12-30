@@ -22,6 +22,7 @@
 html {
   font-size: 16px;
 }
+html.modal-open { overflow: hidden; }
 
 html, body {
   margin: 0;
@@ -924,11 +925,12 @@ input[type="file"] {
 
 .item-image-wrap {
   position: relative;
-  height: 215px;
-  background: #050505;
+  aspect-ratio: 1 / 1;
+  background: radial-gradient(ellipse at center, #1a1010, #050505 72%);
   overflow: hidden;
   border-bottom: 1.5px solid rgba(212, 175, 55, 0.32);
 }
+.item-image-wrap[data-image-ratio="9:16"] { aspect-ratio: 9 / 16; }
 .item-image-wrap img {
   width: 100%;
   height: 100%;
@@ -1118,11 +1120,34 @@ input[type="file"] {
 .inspect-media.out-of-stock img { filter: grayscale(90%) brightness(0.4); }
 
 .item-image-current-gallery,
-.item-image-crop-grid {
+.item-image-preview-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
   gap: 12px;
   margin-top: 12px;
+}
+.item-preview-card {
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid rgba(212, 175, 55, 0.35);
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.35);
+}
+.item-image-preview {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  overflow: hidden;
+  border-radius: 5px;
+  background: #050505;
+}
+.item-image-preview.image-preview-square { aspect-ratio: 1 / 1; }
+.item-image-preview.image-preview-portrait { aspect-ratio: 9 / 16; }
+.item-image-preview img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
 }
 .item-current-image {
   display: grid;
@@ -1138,38 +1163,12 @@ input[type="file"] {
   border: 1px solid var(--border-gold);
   border-radius: 7px;
 }
-.item-crop-card {
-  min-width: 0;
-  padding: 10px;
-  border: 1px solid rgba(212, 175, 55, 0.35);
-  border-radius: 8px;
-  background: rgba(0, 0, 0, 0.35);
-}
 .item-crop-heading {
   margin-bottom: 8px;
   color: var(--gold-bright);
   font-family: 'Cinzel', serif;
   font-size: 0.86rem;
 }
-.item-crop-card canvas {
-  display: block;
-  width: 100%;
-  height: auto;
-  aspect-ratio: 4 / 3;
-  border-radius: 5px;
-  background: #050505;
-  cursor: grab;
-  touch-action: none;
-}
-.item-crop-card canvas:active { cursor: grabbing; }
-.item-crop-controls {
-  display: grid;
-  grid-template-columns: auto 1fr auto;
-  gap: 8px;
-  align-items: center;
-  margin-top: 10px;
-}
-.item-crop-controls label { color: var(--text-muted); font-size: 0.78rem; }
 .item-crop-filename {
   display: block;
   margin-top: 8px;
@@ -1177,9 +1176,6 @@ input[type="file"] {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.item-image-fit-control { margin-bottom: 0; }
-.item-image-fit-control small { display: block; margin-top: 7px; }
-
 .inspect-body {
   min-width: 0;
   max-height: calc(92vh - 4px);
@@ -1196,7 +1192,7 @@ input[type="file"] {
 }
 .modal-inspect .inspect-layout {
   grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
-  align-items: start;
+  align-items: center;
   max-height: calc(92vh - 4px);
 }
 .modal-inspect .inspect-media {
@@ -1206,14 +1202,20 @@ input[type="file"] {
   min-width: 0;
   min-height: 0;
   height: auto;
+  aspect-ratio: 1 / 1;
   max-height: calc(92vh - 4px);
   overflow: hidden;
 }
+.modal-inspect .inspect-media[data-image-ratio="9:16"] {
+  width: min(100%, 38vh);
+  aspect-ratio: 9 / 16;
+  justify-self: center;
+}
 .modal-inspect .inspect-media img {
   width: 100%;
-  height: auto;
+  height: 100%;
   max-width: 100%;
-  max-height: min(72vh, 680px);
+  max-height: 100%;
   object-fit: contain;
   padding: 16px;
 }
@@ -1320,8 +1322,19 @@ input[type="file"] {
 }
 .modal-history {
   background: linear-gradient(180deg, #160505 0%, #070303 100%);
+  display: flex;
+  flex-direction: column;
+  max-height: 92vh;
+  overflow: hidden;
 }
+.modal-history .modal-header,
+.modal-history .modal-actions { flex: 0 0 auto; }
 .history-modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: calc(92vh - 170px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   background: rgba(0, 0, 0, 0.52);
   border: 1px solid rgba(212, 175, 55, 0.32);
   border-radius: 10px;
@@ -1330,6 +1343,8 @@ input[type="file"] {
   line-height: 1.8;
   color: #f2e5d4;
   white-space: pre-line;
+  scrollbar-color: var(--gold-muted) rgba(0, 0, 0, 0.45);
+  scrollbar-width: thin;
 }
 
 /* ==================== CONTRACTS ==================== */
@@ -1886,6 +1901,7 @@ input[type="file"] {
   align-items: center;
   justify-content: center;
   padding: 20px;
+  overscroll-behavior: contain;
 }
 .modal-backdrop { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.84); }
 .modal-box {
@@ -1894,6 +1910,9 @@ input[type="file"] {
   max-width: 560px;
   max-height: 92vh;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-color: var(--gold-muted) rgba(0, 0, 0, 0.45);
+  scrollbar-width: thin;
   background: linear-gradient(180deg, #170505 0%, #080303 100%);
   border: 2px solid var(--gold);
   border-radius: 12px;
@@ -1910,6 +1929,21 @@ input[type="file"] {
 }
 .modal-header h3 { font-size: 1.35rem; color: var(--gold-bright); }
 .modal-actions { display: flex; justify-content: flex-end; gap: 12px; margin-top: 20px; }
+.modal-box::-webkit-scrollbar,
+.history-modal-body::-webkit-scrollbar { width: 10px; }
+.modal-box::-webkit-scrollbar-track,
+.history-modal-body::-webkit-scrollbar-track {
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.45);
+}
+.modal-box::-webkit-scrollbar-thumb,
+.history-modal-body::-webkit-scrollbar-thumb {
+  border: 2px solid rgba(0, 0, 0, 0.45);
+  border-radius: 8px;
+  background: var(--gold-muted);
+}
+.modal-box::-webkit-scrollbar-thumb:hover,
+.history-modal-body::-webkit-scrollbar-thumb:hover { background: var(--gold-bright); }
 
 .modal-blood {
   background: linear-gradient(165deg, #b80000 0%, #660000 55%, #1c0000 100%);
@@ -2048,8 +2082,13 @@ body.balance-debit::before {
     border-right: none;
     border-bottom: 1.5px solid var(--border-gold);
   }
-  .modal-inspect .inspect-media img { max-height: 46vh; }
+  .modal-inspect .inspect-media[data-image-ratio="9:16"] {
+    width: min(100%, 25.875vh);
+    max-height: 46vh;
+  }
+  .modal-inspect .inspect-media img { max-height: 100%; }
   .modal-inspect .inspect-body { max-height: none; overflow: visible; }
+  .modal-history { width: 100%; }
   .header-inner { justify-content: center; text-align: center; }
   .contracts-grid,
   .admin-players-grid,
@@ -2060,6 +2099,4 @@ body.balance-debit::before {
 }
 @media (max-width: 520px) {
   .item-image-current-gallery { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .item-crop-controls { grid-template-columns: auto 1fr; }
-  .item-crop-controls button { grid-column: 1 / -1; }
 }

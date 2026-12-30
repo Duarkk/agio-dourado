@@ -615,18 +615,19 @@
           <div id="item-tags-checkboxes" class="tags-checkbox-grid"></div>
         </div>
         <div class="form-group">
+          <label for="item-image-ratio">Formato de exibição da imagem</label>
+          <select id="item-image-ratio">
+            <option value="1:1">Quadrado (1:1)</option>
+            <option value="9:16">Retrato (9:16)</option>
+          </select>
+          <small class="muted">A imagem original será exibida por completo, sem cortes.</small>
+        </div>
+        <div class="form-group">
           <label for="item-images">Imagens do Item (até 3)</label>
           <input type="file" id="item-images" accept="image/*" multiple />
-          <small class="muted">Arraste cada imagem para ajustar o corte e use o zoom. Ao editar, sem selecionar novas imagens, a galeria atual é mantida; ao selecionar, ela é substituída.</small>
+          <small class="muted">Ao editar, sem selecionar novas imagens, a galeria atual é mantida; ao selecionar, ela é substituída.</small>
           <div id="item-image-current-gallery" class="item-image-current-gallery hidden"></div>
-          <div id="item-image-crop-grid" class="item-image-crop-grid"></div>
-          <div class="form-group item-image-fit-control">
-            <label for="item-image-fit">Ajuste da imagem nos cards</label>
-            <select id="item-image-fit">
-              <option value="contain">Mostrar imagem inteira</option>
-              <option value="cover">Preencher quadro</option>
-            </select>
-          </div>
+          <div id="item-image-preview-grid" class="item-image-preview-grid"></div>
         </div>
         <div class="modal-actions">
           <button type="button" class="btn btn-outline sfx-interactive" data-close-modal="modal-item">Cancelar</button>

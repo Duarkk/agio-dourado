@@ -216,7 +216,7 @@ function getTagsAll() {
 
 function getItemsWithTags(forUser = null) {
   const items = db.prepare(`
-    SELECT id, name, description, effects, history_lore, price, image_url, image_fit,
+    SELECT id, name, description, effects, history_lore, price, image_url, image_fit, image_ratio,
            in_stock, estoque_inicial, estoque_atual, is_exclusive, created_at, updated_at
     FROM items
     ORDER BY id DESC
@@ -289,7 +289,7 @@ function getItemsWithTags(forUser = null) {
 
 function getItemById(id) {
   const item = db.prepare(`
-    SELECT id, name, description, effects, history_lore, price, image_url, image_fit,
+    SELECT id, name, description, effects, history_lore, price, image_url, image_fit, image_ratio,
            in_stock, estoque_inicial, estoque_atual, is_exclusive, created_at, updated_at
     FROM items WHERE id = ?
   `).get(id);
@@ -549,6 +549,7 @@ app.post('/api/items', requireAdmin, upload.array('images', 3), (req, res) => {
   const historyLore = String(req.body?.history_lore || '').trim();
   const price = Number(req.body?.price);
   const imageFit = req.body?.image_fit === 'contain' ? 'contain' : 'cover';
+  const imageRatio = req.body?.image_ratio === '9:16' ? '9:16' : '1:1';
   const inStock = req.body?.in_stock === '0' || req.body?.in_stock === 'false' || req.body?.in_stock === false ? 0 : 1;
   const estoqueInicial = Math.max(1, Math.floor(Number(req.body?.estoque_inicial) || 1));
   const estoqueAtual = req.body?.estoque_atual !== undefined
@@ -571,9 +572,9 @@ app.post('/api/items', requireAdmin, upload.array('images', 3), (req, res) => {
   const imageUrl = uploadedImages[0] ? `/uploads/${uploadedImages[0].filename}` : (req.body?.image_url || '/img/item-chave.svg');
 
   const info = db.prepare(`
-    INSERT INTO items (name, description, effects, history_lore, price, image_url, image_fit, in_stock, estoque_inicial, estoque_atual, is_exclusive)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(name, description, effects, historyLore, price, imageUrl, imageFit, inStock, estoqueInicial, estoqueAtual, isExclusive);
+    INSERT INTO items (name, description, effects, history_lore, price, image_url, image_fit, image_ratio, in_stock, estoque_inicial, estoque_atual, is_exclusive)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(name, description, effects, historyLore, price, imageUrl, imageFit, imageRatio, inStock, estoqueInicial, estoqueAtual, isExclusive);
   const itemId = Number(info.lastInsertRowid);
   if (uploadedImages.length > 1) replaceItemGallery(itemId, uploadedImages);
 
@@ -603,6 +604,9 @@ app.put('/api/items/:id', requireAdmin, upload.array('images', 3), (req, res) =>
   const imageFit = req.body?.image_fit === 'contain' || req.body?.image_fit === 'cover'
     ? req.body.image_fit
     : (existing.image_fit || 'cover');
+  const imageRatio = req.body?.image_ratio === '9:16' || req.body?.image_ratio === '1:1'
+    ? req.body.image_ratio
+    : (existing.image_ratio || '1:1');
   const inStock = req.body?.in_stock !== undefined
     ? (req.body.in_stock === '0' || req.body.in_stock === 'false' || req.body.in_stock === false ? 0 : 1)
     : (existing.in_stock ? 1 : 0);
@@ -626,10 +630,10 @@ app.put('/api/items/:id', requireAdmin, upload.array('images', 3), (req, res) =>
 
   db.prepare(`
     UPDATE items
-    SET name = ?, description = ?, effects = ?, history_lore = ?, price = ?, image_url = ?, image_fit = ?,
+    SET name = ?, description = ?, effects = ?, history_lore = ?, price = ?, image_url = ?, image_fit = ?, image_ratio = ?,
         in_stock = ?, estoque_inicial = ?, estoque_atual = ?, is_exclusive = ?, updated_at = datetime('now', 'localtime')
     WHERE id = ?
-  `).run(name, description, effects, historyLore, price, imageUrl, imageFit, inStock, estoqueInicial, estoqueAtual, isExclusive, id);
+  `).run(name, description, effects, historyLore, price, imageUrl, imageFit, imageRatio, inStock, estoqueInicial, estoqueAtual, isExclusive, id);
   if (uploadedImages.length > 0) replaceItemGallery(id, uploadedImages);
 
   if (req.body?.tag_ids !== undefined) {
