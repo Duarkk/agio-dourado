@@ -2100,3 +2100,77 @@ body.balance-debit::before {
 @media (max-width: 520px) {
   .item-image-current-gallery { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
+\n
+/* Ajustes de proporção, recorte e leitura do modal de item */
+.item-image-wrap { background: transparent; }
+.item-image-wrap img.image-fit-contain,
+.item-image-wrap img.image-fit-cover {
+  object-fit: cover;
+  padding: 0;
+  background: transparent;
+}
+.modal-inspect { max-width: min(1040px, 88vw); max-height: 88vh; }
+.modal-inspect .inspect-layout { max-height: 88vh; }
+.modal-inspect .inspect-media { max-height: 88vh; background: transparent; border-right: 0; }
+.modal-inspect .inspect-media[data-image-ratio="1:1"] {
+  width: min(100%, 76vh);
+  aspect-ratio: 1 / 1;
+  justify-self: center;
+}
+.modal-inspect .inspect-media[data-image-ratio="9:16"] {
+  width: min(100%, 43vh);
+  aspect-ratio: 9 / 16;
+  justify-self: center;
+}
+.modal-inspect .inspect-media img { object-fit: contain; padding: 0; }
+.inspect-effects-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.7; }
+.inspect-body { padding: 24px 28px; gap: 16px; }
+.inspect-effects-box { padding: 16px 18px; }
+.inspect-gallery-controls { left: 50%; right: auto; bottom: 14px; }
+.inspect-gallery-controls button { min-width: 34px; min-height: 34px; font-size: 1.25rem; }
+.crop-stage { position: relative; touch-action: none; cursor: grab; background: #120809; }
+.crop-stage.is-dragging { cursor: grabbing; }
+.crop-stage img { position: absolute; left: 50%; top: 50%; max-width: none; max-height: none; object-fit: fill; user-select: none; pointer-events: none; transform-origin: center; }
+.crop-guide { position: absolute; inset: 0; border: 1px solid rgba(212,175,55,.75); box-shadow: inset 0 0 0 1px rgba(0,0,0,.35); pointer-events: none; }
+.crop-zoom-label { display: grid; gap: 4px; margin-top: 9px; color: var(--gold-muted); font-size: .78rem; }
+.crop-zoom-label input { width: 100%; accent-color: var(--gold-bright); }
+@media (max-width: 900px) {
+  .modal-inspect { max-width: 94vw; max-height: 92vh; }
+  .modal-inspect .inspect-layout { max-height: none; }
+  .modal-inspect .inspect-media[data-image-ratio="1:1"] { width: min(100%, 54vh); }
+  .modal-inspect .inspect-media[data-image-ratio="9:16"] { width: min(100%, 30vh); }
+}
+\n
+/* Navegação lateral da galeria no modal de detalhes */
+.modal-inspect .inspect-gallery-controls {
+  left: 0;
+  right: 0;
+  bottom: 50%;
+  width: 100%;
+  justify-content: space-between;
+  padding: 0 12px;
+  transform: translateY(50%);
+  border: 0;
+  background: transparent;
+  pointer-events: none;
+}
+.modal-inspect .inspect-gallery-controls button {
+  pointer-events: auto;
+  width: 38px;
+  height: 38px;
+  border: 1px solid rgba(212,175,55,.78);
+  border-radius: 50%;
+  background: rgba(8,3,3,.78);
+  color: var(--gold-bright);
+  box-shadow: 0 3px 14px rgba(0,0,0,.55);
+}
+.modal-inspect .inspect-gallery-controls span {
+  position: absolute;
+  left: 50%;
+  display: none;
+  transform: translateX(-50%);
+  padding: 4px 10px;
+  border: 1px solid rgba(212,175,55,.55);
+  border-radius: 999px;
+  background: rgba(5,3,3,.82);
+}
