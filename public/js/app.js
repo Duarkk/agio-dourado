@@ -2084,7 +2084,10 @@
       fd.append('visible_user_ids', JSON.stringify(visIds));
 
       try {
-        const selectedImages = Array.from($('#item-images').files || []);\n        for (let index = 0; index < selectedImages.length; index++) {\n          fd.append('images', await createCroppedImage(selectedImages[index], index));\n        }
+        const selectedImages = Array.from($('#item-images').files || []);
+        for (let index = 0; index < selectedImages.length; index++) {
+          fd.append('images', await createCroppedImage(selectedImages[index], index));
+        }
         await api(id ? `/api/items/${id}` : '/api/items', {
           method: id ? 'PUT' : 'POST',
           body: fd
