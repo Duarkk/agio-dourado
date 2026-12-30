@@ -61,6 +61,7 @@ function initDatabase() {
       history_lore TEXT DEFAULT '',
       price REAL NOT NULL DEFAULT 0,
       image_url TEXT,
+      image_fit TEXT NOT NULL DEFAULT 'cover',
       in_stock INTEGER NOT NULL DEFAULT 1,
       estoque_inicial INTEGER NOT NULL DEFAULT 1,
       estoque_atual INTEGER NOT NULL DEFAULT 1,
@@ -161,6 +162,7 @@ function initDatabase() {
   // Migrações seguras caso o banco já exista
   ensureColumn('items', 'effects', "TEXT DEFAULT ''");
   ensureColumn('items', 'history_lore', "TEXT DEFAULT ''");
+  ensureColumn('items', 'image_fit', "TEXT NOT NULL DEFAULT 'cover'");
   ensureColumn('items', 'estoque_inicial', 'INTEGER NOT NULL DEFAULT 1');
   ensureColumn('items', 'estoque_atual', 'INTEGER NOT NULL DEFAULT 1');
   ensureColumn('items', 'is_exclusive', 'INTEGER NOT NULL DEFAULT 0');

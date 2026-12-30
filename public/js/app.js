@@ -502,7 +502,7 @@
     return `
       <article class="item-card ${oosClass} ${couponGlowClass}" data-card-item="${item.id}" data-in-stock="${stock.available ? '1' : '0'}">
         <div class="item-image-wrap">
-          <img src="${escapeHtml(item.image_url || '/img/item-chave.svg')}" alt="${escapeHtml(item.name)}" loading="lazy" />
+          <img class="${item.image_fit === 'contain' ? 'image-fit-contain' : 'image-fit-cover'}" src="${escapeHtml(item.image_url || '/img/item-chave.svg')}" alt="${escapeHtml(item.name)}" loading="lazy" />
           ${stockBadge}
           ${stampHtml}
         </div>
@@ -1293,6 +1293,11 @@
     $('#item-stock').value = item ? (item.in_stock ? '1' : '0') : '1';
     $('#item-exclusive').value = item ? (item.is_exclusive ? '1' : '0') : '0';
     $('#item-image').value = '';
+    $('#item-image-fit').value = item ? (item.image_fit === 'contain' ? 'contain' : 'cover') : 'contain';
+    const preview = $('#item-image-preview');
+    preview.src = item?.image_url || '/img/item-chave.svg';
+    preview.classList.toggle('image-fit-contain', $('#item-image-fit').value === 'contain');
+    preview.classList.toggle('image-fit-cover', $('#item-image-fit').value === 'cover');
 
     $('#item-visibility-wrap').classList.toggle('hidden', $('#item-exclusive').value !== '1');
 
@@ -1905,6 +1910,16 @@
     $('#item-exclusive').addEventListener('change', () => {
       $('#item-visibility-wrap').classList.toggle('hidden', $('#item-exclusive').value !== '1');
     });
+    $('#item-image-fit').addEventListener('change', () => {
+      const preview = $('#item-image-preview');
+      preview.classList.toggle('image-fit-contain', $('#item-image-fit').value === 'contain');
+      preview.classList.toggle('image-fit-cover', $('#item-image-fit').value === 'cover');
+    });
+    $('#item-image').addEventListener('change', () => {
+      const file = $('#item-image').files[0];
+      if (!file) return;
+      $('#item-image-preview').src = URL.createObjectURL(file);
+    });
     $('#btn-new-item').addEventListener('click', () => openItemModal(null));
     $('#form-item').addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -1919,6 +1934,7 @@
       fd.append('estoque_atual', $('#item-estoque-atual').value);
       fd.append('in_stock', $('#item-stock').value);
       fd.append('is_exclusive', $('#item-exclusive').value);
+      fd.append('image_fit', $('#item-image-fit').value);
 
       const tagIds = Array.from($('#item-tags-checkboxes').querySelectorAll('input:checked')).map(cb => Number(cb.value));
       fd.append('tag_ids', JSON.stringify(tagIds));

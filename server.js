@@ -216,7 +216,7 @@ function getTagsAll() {
 
 function getItemsWithTags(forUser = null) {
   const items = db.prepare(`
-    SELECT id, name, description, effects, history_lore, price, image_url,
+    SELECT id, name, description, effects, history_lore, price, image_url, image_fit,
            in_stock, estoque_inicial, estoque_atual, is_exclusive, created_at, updated_at
     FROM items
     ORDER BY id DESC
@@ -278,7 +278,7 @@ function getItemsWithTags(forUser = null) {
 
 function getItemById(id) {
   const item = db.prepare(`
-    SELECT id, name, description, effects, history_lore, price, image_url,
+    SELECT id, name, description, effects, history_lore, price, image_url, image_fit,
            in_stock, estoque_inicial, estoque_atual, is_exclusive, created_at, updated_at
     FROM items WHERE id = ?
   `).get(id);
@@ -519,6 +519,7 @@ app.post('/api/items', requireAdmin, upload.single('image'), (req, res) => {
   const effects = String(req.body?.effects || '').trim();
   const historyLore = String(req.body?.history_lore || '').trim();
   const price = Number(req.body?.price);
+  const imageFit = req.body?.image_fit === 'contain' ? 'contain' : 'cover';
   const inStock = req.body?.in_stock === '0' || req.body?.in_stock === 'false' || req.body?.in_stock === false ? 0 : 1;
   const estoqueInicial = Math.max(1, Math.floor(Number(req.body?.estoque_inicial) || 1));
   const estoqueAtual = req.body?.estoque_atual !== undefined
@@ -540,9 +541,9 @@ app.post('/api/items', requireAdmin, upload.single('image'), (req, res) => {
   const imageUrl = req.file ? `/uploads/${req.file.filename}` : (req.body?.image_url || '/img/item-chave.svg');
 
   const info = db.prepare(`
-    INSERT INTO items (name, description, effects, history_lore, price, image_url, in_stock, estoque_inicial, estoque_atual, is_exclusive)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(name, description, effects, historyLore, price, imageUrl, inStock, estoqueInicial, estoqueAtual, isExclusive);
+    INSERT INTO items (name, description, effects, history_lore, price, image_url, image_fit, in_stock, estoque_inicial, estoque_atual, is_exclusive)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(name, description, effects, historyLore, price, imageUrl, imageFit, inStock, estoqueInicial, estoqueAtual, isExclusive);
   const itemId = Number(info.lastInsertRowid);
 
   const insertItemTag = db.prepare('INSERT OR IGNORE INTO item_tags (item_id, tag_id) VALUES (?, ?)');
@@ -568,6 +569,9 @@ app.put('/api/items/:id', requireAdmin, upload.single('image'), (req, res) => {
   const effects = req.body?.effects !== undefined ? String(req.body.effects).trim() : (existing.effects || '');
   const historyLore = req.body?.history_lore !== undefined ? String(req.body.history_lore).trim() : (existing.history_lore || '');
   const price = req.body?.price !== undefined ? Number(req.body.price) : existing.price;
+  const imageFit = req.body?.image_fit === 'contain' || req.body?.image_fit === 'cover'
+    ? req.body.image_fit
+    : (existing.image_fit || 'cover');
   const inStock = req.body?.in_stock !== undefined
     ? (req.body.in_stock === '0' || req.body.in_stock === 'false' || req.body.in_stock === false ? 0 : 1)
     : (existing.in_stock ? 1 : 0);
@@ -593,10 +597,10 @@ app.put('/api/items/:id', requireAdmin, upload.single('image'), (req, res) => {
 
   db.prepare(`
     UPDATE items
-    SET name = ?, description = ?, effects = ?, history_lore = ?, price = ?, image_url = ?,
+    SET name = ?, description = ?, effects = ?, history_lore = ?, price = ?, image_url = ?, image_fit = ?,
         in_stock = ?, estoque_inicial = ?, estoque_atual = ?, is_exclusive = ?, updated_at = datetime('now', 'localtime')
     WHERE id = ?
-  `).run(name, description, effects, historyLore, price, imageUrl, inStock, estoqueInicial, estoqueAtual, isExclusive, id);
+  `).run(name, description, effects, historyLore, price, imageUrl, imageFit, inStock, estoqueInicial, estoqueAtual, isExclusive, id);
 
   if (req.body?.tag_ids !== undefined) {
     let tagIds = parseIdArray(req.body.tag_ids);

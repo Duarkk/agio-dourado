@@ -932,11 +932,15 @@ input[type="file"] {
 .item-image-wrap img {
   width: 100%;
   height: 100%;
-  object-fit: cover;
   display: block;
   transition: transform 0.35s ease, filter 0.3s ease;
 }
-.item-card:hover .item-image-wrap img { transform: scale(1.05); }
+.item-image-wrap img.image-fit-cover { object-fit: cover; }
+.item-image-wrap img.image-fit-contain {
+  object-fit: contain;
+  padding: 10px;
+}
+.item-card:hover .item-image-wrap img.image-fit-cover { transform: scale(1.05); }
 
 .stock-chip {
   position: absolute;
@@ -1099,16 +1103,43 @@ input[type="file"] {
 .inspect-media {
   position: relative;
   min-height: 360px;
+  height: min(68vh, 600px);
   background: #050505;
   border-right: 1.5px solid var(--border-gold);
 }
 .inspect-media img {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  max-height: 100%;
+  object-fit: contain;
+  padding: 16px;
   display: block;
 }
 .inspect-media.out-of-stock img { filter: grayscale(90%) brightness(0.4); }
+
+.item-image-editor {
+  display: grid;
+  grid-template-columns: minmax(140px, 220px) 1fr;
+  gap: 16px;
+  align-items: start;
+  margin-top: 12px;
+}
+.item-image-preview-frame {
+  height: 150px;
+  overflow: hidden;
+  border: 1px solid var(--border-gold);
+  border-radius: 8px;
+  background: #050505;
+}
+.item-image-preview-frame img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.item-image-preview-frame img.image-fit-cover { object-fit: cover; }
+.item-image-preview-frame img.image-fit-contain { object-fit: contain; padding: 8px; }
+.item-image-fit-control { margin-bottom: 0; }
+.item-image-fit-control small { display: block; margin-top: 7px; }
 
 .inspect-body {
   padding: 26px;
@@ -1901,7 +1932,7 @@ body.balance-debit::before {
 @media (max-width: 900px) {
   .profile-grid,
   .inspect-layout { grid-template-columns: 1fr; }
-  .inspect-media { border-right: none; border-bottom: 1.5px solid var(--border-gold); min-height: 240px; }
+  .inspect-media { border-right: none; border-bottom: 1.5px solid var(--border-gold); height: min(50vh, 360px); min-height: 240px; }
   .header-inner { justify-content: center; text-align: center; }
   .contracts-grid,
   .admin-players-grid,
@@ -1909,4 +1940,8 @@ body.balance-debit::before {
   .form-row-2, .form-row-3 { grid-template-columns: 1fr; }
   .carousel-arrow.prev { left: 4px; }
   .carousel-arrow.next { right: 4px; }
+}
+@media (max-width: 520px) {
+  .item-image-editor { grid-template-columns: 1fr; }
+  .item-image-preview-frame { max-width: 240px; width: 100%; }
 }
