@@ -2140,3 +2140,37 @@ body.balance-debit::before {
   .modal-inspect .inspect-media[data-image-ratio="1:1"] { width: min(100%, 54vh); }
   .modal-inspect .inspect-media[data-image-ratio="9:16"] { width: min(100%, 30vh); }
 }
+\n
+/* Navegação lateral da galeria no modal de detalhes */
+.modal-inspect .inspect-gallery-controls {
+  left: 0;
+  right: 0;
+  bottom: 50%;
+  width: 100%;
+  justify-content: space-between;
+  padding: 0 12px;
+  transform: translateY(50%);
+  border: 0;
+  background: transparent;
+  pointer-events: none;
+}
+.modal-inspect .inspect-gallery-controls button {
+  pointer-events: auto;
+  width: 38px;
+  height: 38px;
+  border: 1px solid rgba(212,175,55,.78);
+  border-radius: 50%;
+  background: rgba(8,3,3,.78);
+  color: var(--gold-bright);
+  box-shadow: 0 3px 14px rgba(0,0,0,.55);
+}
+.modal-inspect .inspect-gallery-controls span {
+  position: absolute;
+  left: 50%;
+  bottom: - calc(44vh);
+  transform: translateX(-50%);
+  padding: 4px 10px;
+  border: 1px solid rgba(212,175,55,.55);
+  border-radius: 999px;
+  background: rgba(5,3,3,.82);
+}
