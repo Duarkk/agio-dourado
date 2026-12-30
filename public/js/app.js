@@ -20,10 +20,12 @@
   const $ = (sel) => document.querySelector(sel);
   const $$ = (sel) => Array.from(document.querySelectorAll(sel));
   let itemImagePreviewUrls = [];
+  let itemCropStates = [];
 
   function clearItemImagePreviews() {
     itemImagePreviewUrls.forEach(url => URL.revokeObjectURL(url));
     itemImagePreviewUrls = [];
+    itemCropStates = [];
     $('#item-image-preview-grid').innerHTML = '';
   }
 
@@ -34,24 +36,87 @@
       showToast('Cada item pode ter até 3 imagens.', 'error');
       return;
     }
-
     const grid = $('#item-image-preview-grid');
-    const ratioClass = $('#item-image-ratio').value === '9:16'
-      ? 'image-preview-portrait'
-      : 'image-preview-square';
+    const portrait = $('#item-image-ratio').value === '9:16';
+    const ratioClass = portrait ? 'image-preview-portrait' : 'image-preview-square';
     files.forEach((file, index) => {
       const url = URL.createObjectURL(file);
       itemImagePreviewUrls.push(url);
+      itemCropStates.push({ x: 0, y: 0, zoom: 1 });
       grid.insertAdjacentHTML('beforeend', `
-        <div class="item-preview-card">
+        <div class="item-preview-card" data-crop-index="${index}">
           <div class="item-crop-heading">Imagem ${index + 1} de ${files.length}</div>
-          <div class="item-image-preview ${ratioClass}">
-            <img src="${url}" alt="Prévia completa de ${escapeHtml(file.name)}" />
+          <div class="item-image-preview crop-stage ${ratioClass}" data-crop-stage>
+            <img src="${url}" alt="Recorte da imagem ${index + 1}" draggable="false" />
+            <span class="crop-guide" aria-hidden="true"></span>
           </div>
-          <small class="muted item-crop-filename">${escapeHtml(file.name)}</small>
+          <label class="crop-zoom-label">Ajustar zoom
+            <input type="range" min="1" max="3" step="0.01" value="1" data-crop-zoom="${index}" />
+          </label>
+          <small class="muted item-crop-filename">Arraste a imagem para ajustar o enquadramento</small>
         </div>
       `);
     });
+    grid.querySelectorAll('[data-crop-stage]').forEach(stage => {
+      const card = stage.closest('[data-crop-index]');
+      const index = Number(card.dataset.cropIndex);
+      const img = stage.querySelector('img');
+      let dragging = false, startX = 0, startY = 0, originX = 0, originY = 0;
+      const paint = () => {
+        const s = itemCropStates[index];
+        img.style.transform = `translate(calc(-50% + ${s.x}px), calc(-50% + ${s.y}px)) scale(${s.zoom})`;
+      };
+      img.addEventListener('load', () => {
+        const stageRect = stage.getBoundingClientRect();
+        const ratio = $('#item-image-ratio').value === '9:16' ? 9/16 : 1;
+        const imageRatio = img.naturalWidth / img.naturalHeight;
+        const coverWidth = imageRatio > ratio;
+        const baseW = coverWidth ? stageRect.height * ratio : stageRect.width;
+        const baseH = coverWidth ? stageRect.height : stageRect.width / ratio;
+        img.style.width = baseW + 'px'; img.style.height = baseH + 'px'; paint();
+      });
+      stage.addEventListener('pointerdown', e => {
+        dragging = true; stage.setPointerCapture(e.pointerId);
+        startX = e.clientX; startY = e.clientY;
+        originX = itemCropStates[index].x; originY = itemCropStates[index].y;
+        stage.classList.add('is-dragging');
+      });
+      stage.addEventListener('pointermove', e => {
+        if (!dragging) return;
+        itemCropStates[index].x = originX + e.clientX - startX;
+        itemCropStates[index].y = originY + e.clientY - startY;
+        paint();
+      });
+      const stop = () => { dragging = false; stage.classList.remove('is-dragging'); };
+      stage.addEventListener('pointerup', stop); stage.addEventListener('pointercancel', stop);
+      card.querySelector('[data-crop-zoom]').addEventListener('input', e => {
+        itemCropStates[index].zoom = Number(e.target.value); paint();
+      });
+    });
+  }
+
+  async function createCroppedImage(file, index) {
+    const state = itemCropStates[index] || { x: 0, y: 0, zoom: 1 };
+    const image = await new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = reject;
+      img.src = URL.createObjectURL(file);
+    });
+    const ratio = $('#item-image-ratio').value === '9:16' ? 9/16 : 1;
+    const outW = 1200, outH = Math.round(outW / ratio);
+    const scale = Math.max(outW / image.naturalWidth, outH / image.naturalHeight) * state.zoom;
+    const drawW = image.naturalWidth * scale, drawH = image.naturalHeight * scale;
+    const stage = $('#item-image-preview-grid').querySelector(`[data-crop-index="${index}"] [data-crop-stage]`);
+    const stageW = stage.clientWidth || 1;
+    const factor = outW / stageW;
+    const dx = state.x * factor, dy = state.y * factor;
+    const canvas = document.createElement('canvas');
+    canvas.width = outW; canvas.height = outH;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(image, (outW-drawW)/2 + dx, (outH-drawH)/2 + dy, drawW, drawH);
+    URL.revokeObjectURL(image.src);
+    return new Promise(resolve => canvas.toBlob(blob => resolve(new File([blob], file.name.replace(/\.[^.]+$/, '') + '-crop.jpg', {type:'image/jpeg'})), 'image/jpeg', .92));
   }
 
   function escapeHtml(str) {
@@ -2043,7 +2108,7 @@
       fd.append('visible_user_ids', JSON.stringify(visIds));
 
       try {
-        Array.from($('#item-images').files || []).forEach(file => fd.append('images', file));
+        const selectedImages = Array.from($('#item-images').files || []);\n        for (let index = 0; index < selectedImages.length; index++) {\n          fd.append('images', await createCroppedImage(selectedImages[index], index));\n        }
         await api(id ? `/api/items/${id}` : '/api/items', {
           method: id ? 'PUT' : 'POST',
           body: fd
