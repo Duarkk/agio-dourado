@@ -2167,7 +2167,7 @@ body.balance-debit::before {
 .modal-inspect .inspect-gallery-controls span {
   position: absolute;
   left: 50%;
-  bottom: - calc(44vh);
+  display: none;
   transform: translateX(-50%);
   padding: 4px 10px;
   border: 1px solid rgba(212,175,55,.55);
