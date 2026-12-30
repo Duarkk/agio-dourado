@@ -68,12 +68,10 @@
       };
       img.addEventListener('load', () => {
         const stageRect = stage.getBoundingClientRect();
-        const ratio = $('#item-image-ratio').value === '9:16' ? 9/16 : 1;
-        const imageRatio = img.naturalWidth / img.naturalHeight;
-        const coverWidth = imageRatio > ratio;
-        const baseW = coverWidth ? stageRect.height * ratio : stageRect.width;
-        const baseH = coverWidth ? stageRect.height : stageRect.width / ratio;
-        img.style.width = baseW + 'px'; img.style.height = baseH + 'px'; paint();
+        const coverScale = Math.max(stageRect.width / img.naturalWidth, stageRect.height / img.naturalHeight);
+        img.style.width = (img.naturalWidth * coverScale) + 'px';
+        img.style.height = (img.naturalHeight * coverScale) + 'px';
+        paint();
       });
       stage.addEventListener('pointerdown', e => {
         dragging = true; stage.setPointerCapture(e.pointerId);
@@ -83,8 +81,12 @@
       });
       stage.addEventListener('pointermove', e => {
         if (!dragging) return;
-        itemCropStates[index].x = originX + e.clientX - startX;
-        itemCropStates[index].y = originY + e.clientY - startY;
+        const s = itemCropStates[index];
+        const scale = Math.max(stage.clientWidth / img.naturalWidth, stage.clientHeight / img.naturalHeight) * s.zoom;
+        const maxX = Math.max(0, (img.naturalWidth * scale - stage.clientWidth) / 2);
+        const maxY = Math.max(0, (img.naturalHeight * scale - stage.clientHeight) / 2);
+        s.x = Math.max(-maxX, Math.min(maxX, originX + e.clientX - startX));
+        s.y = Math.max(-maxY, Math.min(maxY, originY + e.clientY - startY));
         paint();
       });
       const stop = () => { dragging = false; stage.classList.remove('is-dragging'); };
@@ -109,8 +111,9 @@
     const drawW = image.naturalWidth * scale, drawH = image.naturalHeight * scale;
     const stage = $('#item-image-preview-grid').querySelector(`[data-crop-index="${index}"] [data-crop-stage]`);
     const stageW = stage.clientWidth || 1;
-    const factor = outW / stageW;
-    const dx = state.x * factor, dy = state.y * factor;
+    const stageH = stage.clientHeight || 1;
+    const dx = state.x * (outW / stageW);
+    const dy = state.y * (outH / stageH);
     const canvas = document.createElement('canvas');
     canvas.width = outW; canvas.height = outH;
     const ctx = canvas.getContext('2d');
@@ -758,8 +761,11 @@
       : [item.image_url || '/img/item-chave.svg'];
     const galleryControls = itemImages.length > 1
       ? `
-        <div class="inspect-gallery-controls">
+        <div class="inspect-gallery-controls" aria-label="Navegação da galeria">
           <button type="button" aria-label="Imagem anterior" data-inspect-gallery-step="-1">‹</button>
+          <div class="inspect-carousel-dots" aria-label="Selecionar imagem">
+            ${itemImages.map((_, idx) => `<button type="button" class="inspect-carousel-dot${idx === 0 ? ' active' : ''}" aria-label="Ver imagem ${idx + 1}" aria-pressed="${idx === 0}" data-inspect-gallery-dot="${idx}"></button>`).join('')}
+          </div>
           <span>1 / ${itemImages.length}</span>
           <button type="button" aria-label="Próxima imagem" data-inspect-gallery-step="1">›</button>
         </div>
@@ -793,18 +799,33 @@
     `;
     openModal('modal-item-inspect');
 
+    const updateInspectGallery = (gallery, requestedIndex) => {
+      const images = JSON.parse(gallery.dataset.galleryImages);
+      const image = gallery.querySelector('[data-inspect-gallery-image]');
+      const next = (requestedIndex + images.length) % images.length;
+      image.dataset.galleryIndex = String(next);
+      image.src = images[next];
+      const counter = gallery.querySelector('.inspect-gallery-controls span');
+      if (counter) counter.textContent = `${next + 1} / ${images.length}`;
+      gallery.querySelectorAll('[data-inspect-gallery-dot]').forEach((dot, idx) => {
+        const active = idx === next;
+        dot.classList.toggle('active', active);
+        dot.setAttribute('aria-pressed', String(active));
+      });
+    };
     $('#inspect-content').querySelectorAll('[data-inspect-gallery-step]').forEach(btn => {
       btn.addEventListener('click', event => {
         event.stopPropagation();
         const gallery = btn.closest('[data-gallery-images]');
-        const images = JSON.parse(gallery.dataset.galleryImages);
         const image = gallery.querySelector('[data-inspect-gallery-image]');
-        const counter = gallery.querySelector('.inspect-gallery-controls span');
         const current = Number(image.dataset.galleryIndex || 0);
-        const next = (current + Number(btn.dataset.inspectGalleryStep) + images.length) % images.length;
-        image.dataset.galleryIndex = String(next);
-        image.src = images[next];
-        counter.textContent = `${next + 1} / ${images.length}`;
+        updateInspectGallery(gallery, current + Number(btn.dataset.inspectGalleryStep));
+      });
+    });
+    $('#inspect-content').querySelectorAll('[data-inspect-gallery-dot]').forEach(dot => {
+      dot.addEventListener('click', event => {
+        event.stopPropagation();
+        updateInspectGallery(dot.closest('[data-gallery-images]'), Number(dot.dataset.inspectGalleryDot));
       });
     });
 
