@@ -31,6 +31,8 @@ Coloque os arquivos `.mp3` na pasta `public/audio/` com estes nomes exatos:
 
 ## Uploads e Banco de Dados
 - Imagens enviadas pelo Mestre são salvas em `public/uploads/`.
+- Cada item aceita até três imagens; no cadastro ou edição, o Mestre pode arrastar e ajustar o zoom para recortar cada imagem. Itens com mais de uma imagem exibem um carrossel próprio.
+- Ao editar um item sem selecionar novas imagens, a galeria atual é mantida.
 - Todos os dados (usuários, sessões, tags, itens, compras, contratos) ficam em `agio_dourado.db`.
 
 ## Abrir para os jogadores via internet (Cloudflare Tunnel)

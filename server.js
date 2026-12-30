@@ -221,6 +221,16 @@ function getItemsWithTags(forUser = null) {
     FROM items
     ORDER BY id DESC
   `).all();
+  const galleryRows = db.prepare(`
+    SELECT item_id, image_url
+    FROM item_gallery_images
+    ORDER BY position ASC
+  `).all();
+  const galleryMap = new Map();
+  for (const image of galleryRows) {
+    if (!galleryMap.has(image.item_id)) galleryMap.set(image.item_id, []);
+    galleryMap.get(image.item_id).push(image.image_url);
+  }
 
   const relations = db.prepare(`
     SELECT it.item_id, t.id AS tag_id, t.name AS tag_name, t.slug AS tag_slug, t.sort_order
@@ -261,6 +271,7 @@ function getItemsWithTags(forUser = null) {
       in_stock: Boolean(item.in_stock),
       is_available: inStockBool,
       is_exclusive: Boolean(item.is_exclusive),
+      images: [item.image_url, ...(galleryMap.get(item.id) || [])].filter(Boolean),
       visible_user_ids: visibleUserIds,
       tags: tagMap.get(item.id) || []
     };
@@ -290,9 +301,16 @@ function getItemById(id) {
     WHERE it.item_id = ?
     ORDER BY t.sort_order ASC, t.name ASC
   `).all(id);
+  const extraImages = db.prepare(`
+    SELECT image_url
+    FROM item_gallery_images
+    WHERE item_id = ?
+    ORDER BY position ASC
+  `).all(id).map(row => row.image_url);
   const visibleUserIds = db.prepare('SELECT user_id FROM item_visibility WHERE item_id = ?').all(id).map(r => r.user_id);
   return {
     ...item,
+    images: [item.image_url, ...extraImages].filter(Boolean),
     in_stock: Boolean(item.in_stock),
     is_available: Boolean(item.in_stock) && Number(item.estoque_atual) > 0,
     is_exclusive: Boolean(item.is_exclusive),
@@ -388,6 +406,17 @@ function removeUploadedFileIfLocal(imageUrl) {
   if (fs.existsSync(fullPath)) {
     try { fs.unlinkSync(fullPath); } catch (_) {}
   }
+}
+
+function replaceItemGallery(itemId, uploadedImages) {
+  db.prepare('DELETE FROM item_gallery_images WHERE item_id = ?').run(itemId);
+  const insertImage = db.prepare(`
+    INSERT INTO item_gallery_images (item_id, position, image_url)
+    VALUES (?, ?, ?)
+  `);
+  uploadedImages.slice(1).forEach((image, index) => {
+    insertImage.run(itemId, index + 2, `/uploads/${image.filename}`);
+  });
 }
 
 function parseIdArray(raw) {
@@ -513,7 +542,7 @@ app.get('/api/items', requireAuth, (req, res) => {
   res.json(getItemsWithTags(req.user));
 });
 
-app.post('/api/items', requireAdmin, upload.single('image'), (req, res) => {
+app.post('/api/items', requireAdmin, upload.array('images', 3), (req, res) => {
   const name = String(req.body?.name || '').trim();
   const description = String(req.body?.description || '').trim();
   const effects = String(req.body?.effects || '').trim();
@@ -538,13 +567,15 @@ app.post('/api/items', requireAdmin, upload.single('image'), (req, res) => {
   }
 
   const visibleUserIds = parseIdArray(req.body?.visible_user_ids);
-  const imageUrl = req.file ? `/uploads/${req.file.filename}` : (req.body?.image_url || '/img/item-chave.svg');
+  const uploadedImages = req.files || [];
+  const imageUrl = uploadedImages[0] ? `/uploads/${uploadedImages[0].filename}` : (req.body?.image_url || '/img/item-chave.svg');
 
   const info = db.prepare(`
     INSERT INTO items (name, description, effects, history_lore, price, image_url, image_fit, in_stock, estoque_inicial, estoque_atual, is_exclusive)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(name, description, effects, historyLore, price, imageUrl, imageFit, inStock, estoqueInicial, estoqueAtual, isExclusive);
   const itemId = Number(info.lastInsertRowid);
+  if (uploadedImages.length > 1) replaceItemGallery(itemId, uploadedImages);
 
   const insertItemTag = db.prepare('INSERT OR IGNORE INTO item_tags (item_id, tag_id) VALUES (?, ?)');
   for (const tid of tagIds) insertItemTag.run(itemId, tid);
@@ -559,7 +590,7 @@ app.post('/api/items', requireAdmin, upload.single('image'), (req, res) => {
   res.status(201).json(created);
 });
 
-app.put('/api/items/:id', requireAdmin, upload.single('image'), (req, res) => {
+app.put('/api/items/:id', requireAdmin, upload.array('images', 3), (req, res) => {
   const id = Number(req.params.id);
   const existing = getItemById(id);
   if (!existing) return res.status(404).json({ error: 'Item não encontrado.' });
@@ -590,10 +621,8 @@ app.put('/api/items/:id', requireAdmin, upload.single('image'), (req, res) => {
   }
 
   let imageUrl = existing.image_url;
-  if (req.file) {
-    removeUploadedFileIfLocal(existing.image_url);
-    imageUrl = `/uploads/${req.file.filename}`;
-  }
+  const uploadedImages = req.files || [];
+  if (uploadedImages[0]) imageUrl = `/uploads/${uploadedImages[0].filename}`;
 
   db.prepare(`
     UPDATE items
@@ -601,6 +630,7 @@ app.put('/api/items/:id', requireAdmin, upload.single('image'), (req, res) => {
         in_stock = ?, estoque_inicial = ?, estoque_atual = ?, is_exclusive = ?, updated_at = datetime('now', 'localtime')
     WHERE id = ?
   `).run(name, description, effects, historyLore, price, imageUrl, imageFit, inStock, estoqueInicial, estoqueAtual, isExclusive, id);
+  if (uploadedImages.length > 0) replaceItemGallery(id, uploadedImages);
 
   if (req.body?.tag_ids !== undefined) {
     let tagIds = parseIdArray(req.body.tag_ids);
@@ -1450,6 +1480,9 @@ app.get('/api/admin/activity-logs', requireAdmin, (req, res) => {
 
 app.use((err, req, res, next) => {
   if (err instanceof multer.MulterError) {
+    if (err.code === 'LIMIT_UNEXPECTED_FILE' && err.field === 'images') {
+      return res.status(400).json({ error: 'Cada item pode ter até 3 imagens.' });
+    }
     return res.status(400).json({ error: 'Erro no upload da imagem (limite de 8MB).' });
   }
   if (err) {

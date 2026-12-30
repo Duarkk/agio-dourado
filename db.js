@@ -76,6 +76,13 @@ function initDatabase() {
       PRIMARY KEY (item_id, tag_id)
     );
 
+    CREATE TABLE IF NOT EXISTS item_gallery_images (
+      item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+      position INTEGER NOT NULL CHECK(position BETWEEN 2 AND 3),
+      image_url TEXT NOT NULL,
+      PRIMARY KEY (item_id, position)
+    );
+
     CREATE TABLE IF NOT EXISTS item_visibility (
       item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
       user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
