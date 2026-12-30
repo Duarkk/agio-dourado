@@ -624,8 +624,8 @@
         </div>
         <div class="form-group">
           <label for="item-images">Imagens do Item (até 3)</label>
-          <input type="file" id="item-images" accept="image/*" multiple />
-          <small class="muted">Ao editar, sem selecionar novas imagens, a galeria atual é mantida; ao selecionar, ela é substituída.</small>
+          <input type="file" id="item-images" accept="image/*" multiple aria-describedby="item-images-help" />
+          <small class="muted" id="item-images-help">Selecione até 3 imagens de uma vez (Ctrl ou Shift para marcar várias). Ao editar, novas imagens substituem a galeria atual.</small>
           <div id="item-image-current-gallery" class="item-image-current-gallery hidden"></div>
           <div id="item-image-preview-grid" class="item-image-preview-grid"></div>
         </div>
