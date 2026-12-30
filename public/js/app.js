@@ -602,15 +602,6 @@
     const itemImages = Array.isArray(item.images) && item.images.length
       ? item.images
       : [item.image_url || '/img/item-chave.svg'];
-    const galleryControls = itemImages.length > 1
-      ? `
-        <div class="item-gallery-controls">
-          <button type="button" aria-label="Imagem anterior" data-item-gallery-step="-1">‹</button>
-          <span>1 / ${itemImages.length}</span>
-          <button type="button" aria-label="Próxima imagem" data-item-gallery-step="1">›</button>
-        </div>
-      `
-      : '';
     const isAdmin = state.user?.role === 'admin';
     const actionBtn = isAdmin
       ? `<button class="btn btn-outline btn-sm sfx-interactive" data-admin-edit-item="${item.id}">Editar</button>`
@@ -622,7 +613,7 @@
       <article class="item-card ${oosClass} ${couponGlowClass}" data-card-item="${item.id}" data-in-stock="${stock.available ? '1' : '0'}">
         <div class="item-image-wrap" data-image-ratio="${item.image_ratio === '9:16' ? '9:16' : '1:1'}" data-gallery-images="${escapeHtml(JSON.stringify(itemImages))}">
           <img class="image-fit-contain" data-item-gallery-image src="${escapeHtml(itemImages[0])}" alt="${escapeHtml(item.name)}" loading="lazy" />
-          ${galleryControls}
+          
           ${stockBadge}
           ${stampHtml}
         </div>
@@ -687,21 +678,6 @@
     }
 
     container.innerHTML = sectionsHtml.join('');
-
-    container.querySelectorAll('[data-item-gallery-step]').forEach(btn => {
-      btn.addEventListener('click', event => {
-        event.stopPropagation();
-        const gallery = btn.closest('[data-gallery-images]');
-        const images = JSON.parse(gallery.dataset.galleryImages);
-        const image = gallery.querySelector('[data-item-gallery-image]');
-        const counter = gallery.querySelector('.item-gallery-controls span');
-        const current = Number(image.dataset.galleryIndex || 0);
-        const next = (current + Number(btn.dataset.itemGalleryStep) + images.length) % images.length;
-        image.dataset.galleryIndex = String(next);
-        image.src = images[next];
-        counter.textContent = `${next + 1} / ${images.length}`;
-      });
-    });
 
     // Setas do carrossel com som
     container.querySelectorAll('.carousel-arrow').forEach(btn => {
