@@ -100,7 +100,7 @@ const storage = multer.diskStorage({
 
 const upload = multer({
   storage,
-  limits: { fileSize: 8 * 1024 * 1024 },
+  limits: { fileSize: 10 * 1024 * 1024 },
   fileFilter: (req, file, cb) => {
     if (file.mimetype && file.mimetype.startsWith('image/')) {
       return cb(null, true);
@@ -108,6 +108,19 @@ const upload = multer({
     cb(new Error('Apenas arquivos de imagem são permitidos.'));
   }
 });
+
+const itemUploadFields = upload.fields([
+  { name: 'images', maxCount: 3 },          // recortes finais exibidos na loja/modal
+  { name: 'original_images', maxCount: 3 }   // arquivos originais (usados para permitir re-recorte sem perda)
+]);
+
+function getUploadedMap(req) {
+  const files = (req.files && !Array.isArray(req.files)) ? req.files : {};
+  return {
+    display: Array.isArray(files.images) ? files.images : [],
+    originals: Array.isArray(files.original_images) ? files.original_images : []
+  };
+}
 
 // ==================== SSE ====================
 const sseClients = new Set();
@@ -215,24 +228,31 @@ function getTagsAll() {
 }
 
 function getItemsWithTags(forUser = null) {
-  const items = db.prepare(`
-    SELECT id, name, description, effects, history_lore, price, image_url, image_fit, image_ratio,
+    const items = db.prepare(`
+    SELECT id, name, description, effects, history_lore, price, image_url, image_original_url, image_crop_json, image_fit, image_ratio,
            in_stock, estoque_inicial, estoque_atual, is_exclusive, created_at, updated_at
     FROM items
     ORDER BY id DESC
   `).all();
   const galleryRows = db.prepare(`
-    SELECT item_id, image_url
+    SELECT item_id, image_url, original_image_url, crop_json
     FROM item_gallery_images
     ORDER BY position ASC
   `).all();
   const galleryMap = new Map();
+  const galleryMetaMap = new Map();
   for (const image of galleryRows) {
     if (!galleryMap.has(image.item_id)) galleryMap.set(image.item_id, []);
+    if (!galleryMetaMap.has(image.item_id)) galleryMetaMap.set(image.item_id, []);
     galleryMap.get(image.item_id).push(image.image_url);
+    galleryMetaMap.get(image.item_id).push({
+      image_url: image.image_url,
+      original_image_url: image.original_image_url || image.image_url,
+      crop: safeParseJson(image.crop_json, null)
+    });
   }
 
-  const relations = db.prepare(`
+const relations = db.prepare(`
     SELECT it.item_id, t.id AS tag_id, t.name AS tag_name, t.slug AS tag_slug, t.sort_order
     FROM item_tags it
     JOIN tags t ON t.id = it.tag_id
@@ -271,7 +291,17 @@ function getItemsWithTags(forUser = null) {
       in_stock: Boolean(item.in_stock),
       is_available: inStockBool,
       is_exclusive: Boolean(item.is_exclusive),
+      image_original_url: item.image_original_url || item.image_url,
+      image_crop: safeParseJson(item.image_crop_json, null),
       images: [item.image_url, ...(galleryMap.get(item.id) || [])].filter(Boolean),
+      images_meta: [
+        {
+          image_url: item.image_url,
+          original_image_url: item.image_original_url || item.image_url,
+          crop: safeParseJson(item.image_crop_json, null)
+        },
+        ...(galleryMetaMap.get(item.id) || [])
+      ].filter(m => m && m.image_url),
       visible_user_ids: visibleUserIds,
       tags: tagMap.get(item.id) || []
     };
@@ -289,7 +319,7 @@ function getItemsWithTags(forUser = null) {
 
 function getItemById(id) {
   const item = db.prepare(`
-    SELECT id, name, description, effects, history_lore, price, image_url, image_fit, image_ratio,
+    SELECT id, name, description, effects, history_lore, price, image_url, image_original_url, image_crop_json, image_fit, image_ratio,
            in_stock, estoque_inicial, estoque_atual, is_exclusive, created_at, updated_at
     FROM items WHERE id = ?
   `).get(id);
@@ -301,16 +331,23 @@ function getItemById(id) {
     WHERE it.item_id = ?
     ORDER BY t.sort_order ASC, t.name ASC
   `).all(id);
-  const extraImages = db.prepare(`
-    SELECT image_url
+  const extraRows = db.prepare(`
+    SELECT image_url, original_image_url, crop_json
     FROM item_gallery_images
     WHERE item_id = ?
     ORDER BY position ASC
-  `).all(id).map(row => row.image_url);
+  `).all(id);
+  const extraImages = extraRows.map(row => row.image_url);
   const visibleUserIds = db.prepare('SELECT user_id FROM item_visibility WHERE item_id = ?').all(id).map(r => r.user_id);
   return {
     ...item,
+    image_original_url: item.image_original_url || item.image_url,
+    image_crop: safeParseJson(item.image_crop_json, null),
     images: [item.image_url, ...extraImages].filter(Boolean),
+    images_meta: [
+      { image_url: item.image_url, original_image_url: item.image_original_url || item.image_url, crop: safeParseJson(item.image_crop_json, null) },
+      ...extraRows.map(r => ({ image_url: r.image_url, original_image_url: r.original_image_url || r.image_url, crop: safeParseJson(r.crop_json, null) }))
+    ].filter(m => m && m.image_url),
     in_stock: Boolean(item.in_stock),
     is_available: Boolean(item.in_stock) && Number(item.estoque_atual) > 0,
     is_exclusive: Boolean(item.is_exclusive),
@@ -417,6 +454,66 @@ function replaceItemGallery(itemId, uploadedImages) {
   uploadedImages.slice(1).forEach((image, index) => {
     insertImage.run(itemId, index + 2, `/uploads/${image.filename}`);
   });
+}
+
+function safeParseJson(raw, fallback = null) {
+  if (raw === null || raw === undefined || raw === '') return fallback;
+  try { return typeof raw === 'string' ? JSON.parse(raw) : raw; } catch (_) { return fallback; }
+}
+
+function normalizeCrop(raw) {
+  const c = safeParseJson(raw, raw);
+  if (!c || typeof c !== 'object') return null;
+  const x = Number(c.x); const y = Number(c.y); const zoom = Number(c.zoom);
+  if (![x,y,zoom].every(Number.isFinite)) return null;
+  return { x, y, zoom: Math.min(3, Math.max(1, zoom)) };
+}
+
+function parseJsonArray(raw) {
+  const v = safeParseJson(raw, []);
+  return Array.isArray(v) ? v : [];
+}
+
+function parseGalleryMeta(body) {
+  const meta = parseJsonArray(body?.gallery_meta).map((m, i) => ({
+    slot: Number.isInteger(Number(m?.slot)) ? Number(m.slot) : i,
+    original_url: typeof m?.original_url === 'string' ? m.original_url : '',
+    image_url: typeof m?.image_url === 'string' ? m.image_url : '',
+    crop: normalizeCrop(m?.crop),
+    is_new: Boolean(m?.is_new)
+  }));
+  return meta;
+}
+
+function parseNewFileSlotIndexes(body) {
+  // maps uploaded files (in req.files order) to target slots. if absent, assume sequential from 0.
+  const raw = body?.new_file_slot_indexes;
+  const arr = parseJsonArray(raw);
+  if (arr.length === 0) return null;
+  return arr.map(n => Number(n));
+}
+
+function parseOriginalSlotIndexes(body) {
+  const raw = body?.original_file_slot_indexes;
+  const arr = parseJsonArray(raw);
+  if (arr.length === 0) return null;
+  return arr.map(n => Number(n));
+}
+
+function mapOriginalsBySlot(originals, indexes) {
+  const map = new Map();
+  (originals || []).forEach((file, i) => {
+    const slot = Array.isArray(indexes) ? Number(indexes[i]) : i;
+    if (Number.isInteger(slot)) map.set(slot, file);
+  });
+  return map;
+}
+
+function getGalleryRows(itemId) {
+  return db.prepare(`
+    SELECT position, image_url, original_image_url, crop_json
+    FROM item_gallery_images WHERE item_id = ? ORDER BY position ASC
+  `).all(itemId);
 }
 
 function parseIdArray(raw) {
@@ -542,14 +639,14 @@ app.get('/api/items', requireAuth, (req, res) => {
   res.json(getItemsWithTags(req.user));
 });
 
-app.post('/api/items', requireAdmin, upload.array('images', 3), (req, res) => {
+app.post('/api/items', requireAdmin, itemUploadFields, (req, res) => {
   const name = String(req.body?.name || '').trim();
   const description = String(req.body?.description || '').trim();
   const effects = String(req.body?.effects || '').trim();
   const historyLore = String(req.body?.history_lore || '').trim();
   const price = Number(req.body?.price);
   const imageFit = req.body?.image_fit === 'contain' ? 'contain' : 'cover';
-  const imageRatio = req.body?.image_ratio === '9:16' ? '9:16' : '1:1';
+  const imageRatio = req.body?.image_ratio === '1:1' ? '1:1' : '9:16';
   const inStock = req.body?.in_stock === '0' || req.body?.in_stock === 'false' || req.body?.in_stock === false ? 0 : 1;
   const estoqueInicial = Math.max(1, Math.floor(Number(req.body?.estoque_inicial) || 1));
   const estoqueAtual = req.body?.estoque_atual !== undefined
@@ -568,15 +665,57 @@ app.post('/api/items', requireAdmin, upload.array('images', 3), (req, res) => {
   }
 
   const visibleUserIds = parseIdArray(req.body?.visible_user_ids);
-  const uploadedImages = req.files || [];
-  const imageUrl = uploadedImages[0] ? `/uploads/${uploadedImages[0].filename}` : (req.body?.image_url || '/img/item-chave.svg');
+  const { display, originals } = getUploadedMap(req);
+  const meta = parseGalleryMeta(req.body);
+  const slotIndexes = parseNewFileSlotIndexes(req.body);
+  const originalIndexes = parseOriginalSlotIndexes(req.body);
+  const originalsBySlot = mapOriginalsBySlot(originals, originalIndexes);
+  if (display.length === 0) {
+    return res.status(400).json({ error: 'Envie ao menos 1 imagem para o item.' });
+  }
+  if (display.length > 3) {
+    return res.status(400).json({ error: 'Cada item pode ter no máximo 3 imagens.' });
+  }
 
+  // Build final slots (create flow: all new)
+  const fileBySlot = new Map();
+  display.forEach((file, i) => {
+    const slot = Array.isArray(slotIndexes) ? Number(slotIndexes[i]) : i;
+    const slotNum = Number.isInteger(slot) ? slot : i;
+    const originalFile = Array.isArray(originalIndexes)
+      ? (originalsBySlot.get(slotNum) || file)
+      : (originals[i] || file);
+    fileBySlot.set(slotNum, { display: file, original: originalFile });
+  });
+  const finalSlots = [0,1,2].map((slot) => {
+    const f = fileBySlot.get(slot);
+    if (!f) return null;
+    const m = meta.find(x => x.slot === slot) || meta[slot] || {};
+    const displayUrl = `/uploads/${f.display.filename}`;
+    const originalUrl = `/uploads/${f.original.filename}`;
+    return { image_url: displayUrl, original_image_url: originalUrl, crop: normalizeCrop(m.crop) };
+  }).filter(Boolean);
+
+  if (finalSlots.length === 0) return res.status(400).json({ error: 'Não foi possível processar as imagens enviadas.' });
+
+  const main = finalSlots[0];
   const info = db.prepare(`
-    INSERT INTO items (name, description, effects, history_lore, price, image_url, image_fit, image_ratio, in_stock, estoque_inicial, estoque_atual, is_exclusive)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(name, description, effects, historyLore, price, imageUrl, imageFit, imageRatio, inStock, estoqueInicial, estoqueAtual, isExclusive);
+    INSERT INTO items (name, description, effects, history_lore, price, image_url, image_original_url, image_crop_json, image_fit, image_ratio, in_stock, estoque_inicial, estoque_atual, is_exclusive)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    name, description, effects, historyLore, price,
+    main.image_url, main.original_image_url, main.crop ? JSON.stringify(main.crop) : null,
+    imageFit, imageRatio, inStock, estoqueInicial, estoqueAtual, isExclusive
+  );
   const itemId = Number(info.lastInsertRowid);
-  if (uploadedImages.length > 1) replaceItemGallery(itemId, uploadedImages);
+
+  const insertImage = db.prepare(`
+    INSERT INTO item_gallery_images (item_id, position, image_url, original_image_url, crop_json)
+    VALUES (?, ?, ?, ?, ?)
+  `);
+  finalSlots.slice(1).forEach((s, index) => {
+    insertImage.run(itemId, index + 2, s.image_url, s.original_image_url, s.crop ? JSON.stringify(s.crop) : null);
+  });
 
   const insertItemTag = db.prepare('INSERT OR IGNORE INTO item_tags (item_id, tag_id) VALUES (?, ?)');
   for (const tid of tagIds) insertItemTag.run(itemId, tid);
@@ -591,7 +730,7 @@ app.post('/api/items', requireAdmin, upload.array('images', 3), (req, res) => {
   res.status(201).json(created);
 });
 
-app.put('/api/items/:id', requireAdmin, upload.array('images', 3), (req, res) => {
+app.put('/api/items/:id', requireAdmin, itemUploadFields, (req, res) => {
   const id = Number(req.params.id);
   const existing = getItemById(id);
   if (!existing) return res.status(404).json({ error: 'Item não encontrado.' });
@@ -624,17 +763,114 @@ app.put('/api/items/:id', requireAdmin, upload.array('images', 3), (req, res) =>
     return res.status(400).json({ error: 'Nome e preço válido em Rublos são obrigatórios.' });
   }
 
-  let imageUrl = existing.image_url;
-  const uploadedImages = req.files || [];
-  if (uploadedImages[0]) imageUrl = `/uploads/${uploadedImages[0].filename}`;
+  const { display, originals } = getUploadedMap(req);
+  const meta = parseGalleryMeta(req.body);
+  const slotIndexes = parseNewFileSlotIndexes(req.body);
+  const originalIndexes = parseOriginalSlotIndexes(req.body);
+  const originalsBySlot = mapOriginalsBySlot(originals, originalIndexes);
 
-  db.prepare(`
-    UPDATE items
-    SET name = ?, description = ?, effects = ?, history_lore = ?, price = ?, image_url = ?, image_fit = ?, image_ratio = ?,
-        in_stock = ?, estoque_inicial = ?, estoque_atual = ?, is_exclusive = ?, updated_at = datetime('now', 'localtime')
-    WHERE id = ?
-  `).run(name, description, effects, historyLore, price, imageUrl, imageFit, imageRatio, inStock, estoqueInicial, estoqueAtual, isExclusive, id);
-  if (uploadedImages.length > 0) replaceItemGallery(id, uploadedImages);
+  // If client sent gallery_meta, use it as source of truth (supports crop-only edits and reordering/removal).
+  if (meta.length > 0) {
+    if (meta.length > 3) {
+      return res.status(400).json({ error: 'Cada item pode ter no máximo 3 imagens.' });
+    }
+    // Map uploaded display files by slot; originals align by upload index.
+    const fileBySlot = new Map();
+    display.forEach((file, i) => {
+      const slot = Array.isArray(slotIndexes) ? Number(slotIndexes[i]) : i;
+      const slotNum = Number.isInteger(slot) ? slot : i;
+      fileBySlot.set(slotNum, { display: file, original: originalsBySlot.get(slotNum) || null });
+    });
+    const oldRows = getGalleryRows(id);
+    const oldMain = db.prepare('SELECT image_url, image_original_url, image_crop_json FROM items WHERE id = ?').get(id);
+    const oldAll = [];
+    if (oldMain?.image_url) oldAll.push({ image_url: oldMain.image_url, original_image_url: oldMain.image_original_url || oldMain.image_url, crop_json: oldMain.image_crop_json });
+    for (const r of oldRows) oldAll.push({ image_url: r.image_url, original_image_url: r.original_image_url || r.image_url, crop_json: r.crop_json });
+
+    const finalSlots = meta.slice(0,3).map((m, idx) => {
+      const uploaded = fileBySlot.get(idx);
+      if (uploaded) {
+        const displayUrl = `/uploads/${uploaded.display.filename}`;
+        const originalUrl = uploaded.original
+          ? `/uploads/${uploaded.original.filename}`
+          : (m.original_url || displayUrl);
+        return { image_url: displayUrl, original_image_url: originalUrl, crop: normalizeCrop(m.crop) };
+      }
+      // Existing image: keep original, refresh display url only if client sent a new cropped render for this slot? 
+      // We detect by m.image_url being an /uploads/ path that is newly uploaded? No. 
+      // For existing slots with changed crop, client uploads a new display render in display[] mapped to slot.
+      // So if no uploaded file, keep existing image_url/original_url.
+      const original = m.original_url || m.image_url || '';
+      const image = m.image_url || original;
+      // if crop changed but no new render uploaded, keep old display but update crop (render happens client-side; server stores crop for future)
+      return { image_url: image, original_image_url: original || image, crop: normalizeCrop(m.crop) };
+    }).filter(s => s.image_url);
+
+    if (finalSlots.length === 0) return res.status(400).json({ error: 'O item precisa ter ao menos 1 imagem.' });
+
+    const keep = new Set();
+    for (const s of finalSlots) { keep.add(s.image_url); keep.add(s.original_image_url); }
+    // also keep files referenced by other items? unlikely, but uploads are per item. Safe to delete only local unreferenced from this item.
+    for (const o of oldAll) {
+      if (o.image_url && !keep.has(o.image_url)) removeUploadedFileIfLocal(o.image_url);
+      if (o.original_image_url && !keep.has(o.original_image_url) && o.original_image_url !== o.image_url) removeUploadedFileIfLocal(o.original_image_url);
+    }
+
+    const main = finalSlots[0];
+    db.prepare(`
+      UPDATE items
+      SET name = ?, description = ?, effects = ?, history_lore = ?, price = ?, image_url = ?, image_original_url = ?, image_crop_json = ?, image_fit = ?, image_ratio = ?,
+          in_stock = ?, estoque_inicial = ?, estoque_atual = ?, is_exclusive = ?, updated_at = datetime('now', 'localtime')
+      WHERE id = ?
+    `).run(name, description, effects, historyLore, price, main.image_url, main.original_image_url, main.crop ? JSON.stringify(main.crop) : null, imageFit, imageRatio, inStock, estoqueInicial, estoqueAtual, isExclusive, id);
+    db.prepare('DELETE FROM item_gallery_images WHERE item_id = ?').run(id);
+    const insertImage = db.prepare(`
+      INSERT INTO item_gallery_images (item_id, position, image_url, original_image_url, crop_json)
+      VALUES (?, ?, ?, ?, ?)
+    `);
+    finalSlots.slice(1).forEach((s, index) => {
+      insertImage.run(id, index + 2, s.image_url, s.original_image_url, s.crop ? JSON.stringify(s.crop) : null);
+    });
+  } else {
+    // Legacy/simple update (no gallery_meta): update fields only; if new display images uploaded, replace gallery.
+    let imageUrl = existing.image_url;
+    let imageOriginal = existing.image_original_url || existing.image_url;
+    let imageCrop = existing.image_crop_json;
+    if (display[0]) {
+      imageUrl = `/uploads/${display[0].filename}`;
+      imageOriginal = originals[0] ? `/uploads/${originals[0].filename}` : imageUrl;
+      imageCrop = null;
+    }
+    db.prepare(`
+      UPDATE items
+      SET name = ?, description = ?, effects = ?, history_lore = ?, price = ?, image_url = ?, image_original_url = ?, image_crop_json = ?, image_fit = ?, image_ratio = ?,
+          in_stock = ?, estoque_inicial = ?, estoque_atual = ?, is_exclusive = ?, updated_at = datetime('now', 'localtime')
+      WHERE id = ?
+    `).run(name, description, effects, historyLore, price, imageUrl, imageOriginal, imageCrop, imageFit, imageRatio, inStock, estoqueInicial, estoqueAtual, isExclusive, id);
+    if (display.length > 0) {
+      // replace full gallery from uploaded files
+      const oldRows = getGalleryRows(id);
+      const oldMain = db.prepare('SELECT image_url, image_original_url FROM items WHERE id = ?').get(id);
+      const keep = new Set([imageUrl, imageOriginal]);
+      db.prepare('DELETE FROM item_gallery_images WHERE item_id = ?').run(id);
+      const insertImage = db.prepare(`
+        INSERT INTO item_gallery_images (item_id, position, image_url, original_image_url, crop_json)
+        VALUES (?, ?, ?, ?, ?)
+      `);
+      display.slice(1).forEach((file, index) => {
+        const du=`/uploads/${file.filename}`; const ou=originals[index+1] ? `/uploads/${originals[index+1].filename}` : du;
+        keep.add(du); keep.add(ou);
+        insertImage.run(id, index + 2, du, ou, null);
+      });
+      const oldAll = [];
+      if (oldMain?.image_url) oldAll.push(oldMain);
+      for (const r of oldRows) oldAll.push(r);
+      for (const o of oldAll) {
+        if (o.image_url && !keep.has(o.image_url)) removeUploadedFileIfLocal(o.image_url);
+        if (o.original_image_url && !keep.has(o.original_image_url) && o.original_image_url !== o.image_url) removeUploadedFileIfLocal(o.original_image_url);
+      }
+    }
+  }
 
   if (req.body?.tag_ids !== undefined) {
     let tagIds = parseIdArray(req.body.tag_ids);
@@ -661,62 +897,19 @@ app.put('/api/items/:id', requireAdmin, upload.array('images', 3), (req, res) =>
   res.json(updated);
 });
 
-app.patch('/api/items/:id/stock', requireAdmin, (req, res) => {
-  const id = Number(req.params.id);
-  const existing = getItemById(id);
-  if (!existing) return res.status(404).json({ error: 'Item não encontrado.' });
-
-  let inStock = existing.in_stock ? 1 : 0;
-  let estoqueInicial = Number(existing.estoque_inicial);
-  let estoqueAtual = Number(existing.estoque_atual);
-
-  if (req.body?.in_stock !== undefined) {
-    inStock = req.body.in_stock ? 1 : 0;
-  }
-  if (req.body?.estoque_inicial !== undefined) {
-    const val = Math.floor(Number(req.body.estoque_inicial));
-    if (!Number.isNaN(val) && val >= 1) estoqueInicial = val;
-  }
-  if (req.body?.restore) {
-    estoqueAtual = estoqueInicial;
-    if (estoqueAtual > 0 && req.body?.in_stock === undefined) {
-      inStock = 1;
-    }
-  } else if (req.body?.delta !== undefined) {
-    const delta = Math.floor(Number(req.body.delta));
-    if (!Number.isNaN(delta)) {
-      estoqueAtual = Math.max(0, estoqueAtual + delta);
-      if (delta > 0 && estoqueAtual > 0 && req.body?.in_stock === undefined) {
-        inStock = 1;
-      }
-    }
-  } else if (req.body?.estoque_atual !== undefined) {
-    const val = Math.floor(Number(req.body.estoque_atual));
-    if (!Number.isNaN(val)) {
-      estoqueAtual = Math.max(0, val);
-      if (estoqueAtual > 0 && req.body?.in_stock === undefined) {
-        inStock = 1;
-      }
-    }
-  }
-
-  db.prepare(`
-    UPDATE items
-    SET in_stock = ?, estoque_inicial = ?, estoque_atual = ?, updated_at = datetime('now', 'localtime')
-    WHERE id = ?
-  `).run(inStock, estoqueInicial, estoqueAtual, id);
-
-  const updated = getItemById(id);
-  broadcastToAll('catalog_updated', { type: 'stock_updated', item: updated });
-  res.json(updated);
-});
-
 app.delete('/api/items/:id', requireAdmin, (req, res) => {
   const id = Number(req.params.id);
   const existing = getItemById(id);
   if (!existing) return res.status(404).json({ error: 'Item não encontrado.' });
 
-  removeUploadedFileIfLocal(existing.image_url);
+  const urlsToRemove = new Set();
+  if (existing.image_url) urlsToRemove.add(existing.image_url);
+  if (existing.image_original_url) urlsToRemove.add(existing.image_original_url);
+  for (const m of (existing.images_meta || [])) {
+    if (m?.image_url) urlsToRemove.add(m.image_url);
+    if (m?.original_image_url) urlsToRemove.add(m.original_image_url);
+  }
+  for (const u of urlsToRemove) removeUploadedFileIfLocal(u);
   db.prepare('DELETE FROM items WHERE id = ?').run(id);
   broadcastToAll('catalog_updated', { type: 'item_deleted', id });
   res.json({ ok: true });
@@ -1484,10 +1677,10 @@ app.get('/api/admin/activity-logs', requireAdmin, (req, res) => {
 
 app.use((err, req, res, next) => {
   if (err instanceof multer.MulterError) {
-    if (err.code === 'LIMIT_UNEXPECTED_FILE' && err.field === 'images') {
+    if (err.code === 'LIMIT_UNEXPECTED_FILE' && (err.field === 'images' || err.field === 'original_images')) {
       return res.status(400).json({ error: 'Cada item pode ter até 3 imagens.' });
     }
-    return res.status(400).json({ error: 'Erro no upload da imagem (limite de 8MB).' });
+    return res.status(400).json({ error: 'Erro no upload da imagem (limite de 10MB).' });
   }
   if (err) {
     return res.status(400).json({ error: err.message || 'Erro interno.' });

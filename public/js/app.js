@@ -19,107 +19,287 @@
 
   const $ = (sel) => document.querySelector(sel);
   const $$ = (sel) => Array.from(document.querySelectorAll(sel));
-  let itemImagePreviewUrls = [];
-  let itemCropStates = [];
+  // ---------- IMAGE CROP / PREVIEW (create + edit) ----------
+  let itemImageSlots = []; // { kind:'existing'|'new', originalUrl, displayUrl, file, crop:{x,y,zoom}, name, originalName }
+  let itemImageObjectUrls = [];
 
-  function clearItemImagePreviews() {
-    itemImagePreviewUrls.forEach(url => URL.revokeObjectURL(url));
-    itemImagePreviewUrls = [];
-    itemCropStates = [];
-    $('#item-image-preview-grid').innerHTML = '';
+  function revokeItemObjectUrls() {
+    itemImageObjectUrls.forEach(u => { try { URL.revokeObjectURL(u); } catch(_){} });
+    itemImageObjectUrls = [];
   }
 
-  function createItemImagePreviews(files) {
-    clearItemImagePreviews();
-    if (files.length > 3) {
-      $('#item-images').value = '';
-      showToast('Cada item pode ter até 3 imagens.', 'error');
-      return;
-    }
+  function clearItemImagePreviews() {
+    revokeItemObjectUrls();
+    itemImageSlots = [];
     const grid = $('#item-image-preview-grid');
-    const portrait = $('#item-image-ratio').value === '9:16';
-    const ratioClass = portrait ? 'image-preview-portrait' : 'image-preview-square';
-    files.forEach((file, index) => {
-      const url = URL.createObjectURL(file);
-      itemImagePreviewUrls.push(url);
-      itemCropStates.push({ x: 0, y: 0, zoom: 1 });
-      grid.insertAdjacentHTML('beforeend', `
-        <div class="item-preview-card" data-crop-index="${index}">
-          <div class="item-crop-heading">Imagem ${index + 1} de ${files.length}</div>
-          <div class="item-image-preview crop-stage ${ratioClass}" data-crop-stage>
-            <img src="${url}" alt="Recorte da imagem ${index + 1}" draggable="false" />
-            <span class="crop-guide" aria-hidden="true"></span>
-          </div>
-          <label class="crop-zoom-label">Ajustar zoom
-            <input type="range" min="1" max="3" step="0.01" value="1" data-crop-zoom="${index}" />
-          </label>
-          <small class="muted item-crop-filename">Arraste a imagem para ajustar o enquadramento</small>
-        </div>
-      `);
+    if (grid) grid.innerHTML = '';
+  }
+
+  function getItemRatio() {
+    return 9/16;
+  }
+
+  function getStageMetrics(stage, img, crop) {
+    const rect = stage.getBoundingClientRect();
+    const stageW = rect.width || stage.clientWidth || 1;
+    const stageH = rect.height || Math.max(1, Math.round(stageW / getItemRatio()));
+    const natW = img.naturalWidth || 1;
+    const natH = img.naturalHeight || 1;
+    const cover = Math.max(stageW / natW, stageH / natH);
+    const baseW = natW * cover;
+    const baseH = natH * cover;
+    const zoom = Math.min(3, Math.max(1, Number(crop?.zoom) || 1));
+    const scaledW = baseW * zoom;
+    const scaledH = baseH * zoom;
+    const maxX = Math.max(0, (scaledW - stageW) / 2);
+    const maxY = Math.max(0, (scaledH - stageH) / 2);
+    // x/y são normalizados (fração da largura/altura do palco) para o recorte
+    // ser idêntico em qualquer tamanho de tela.
+    const maxXFrac = maxX / stageW;
+    const maxYFrac = maxY / stageH;
+    return { stageW, stageH, baseW, baseH, zoom, maxX, maxY, maxXFrac, maxYFrac };
+  }
+
+  function clampCrop(stage, img, crop) {
+    const m = getStageMetrics(stage, img, crop);
+    return {
+      x: Math.min(m.maxXFrac, Math.max(-m.maxXFrac, Number(crop?.x) || 0)),
+      y: Math.min(m.maxYFrac, Math.max(-m.maxYFrac, Number(crop?.y) || 0)),
+      zoom: m.zoom
+    };
+  }
+
+  function applyCropToImage(stage, img, crop) {
+    const safe = clampCrop(stage, img, crop);
+    const m = getStageMetrics(stage, img, safe);
+    const px = safe.x * m.stageW;
+    const py = safe.y * m.stageH;
+    img.style.width = m.baseW + 'px';
+    img.style.height = m.baseH + 'px';
+    img.style.transform = 'translate(calc(-50% + ' + px + 'px), calc(-50% + ' + py + 'px)) scale(' + safe.zoom + ')';
+    return safe;
+  }
+
+  function renderItemImagePreviews() {
+    const grid = $('#item-image-preview-grid');
+    if (!grid) return;
+    grid.innerHTML = '';
+    const ratioClass = 'image-preview-portrait';
+    itemImageSlots.forEach((slot, index) => {
+      const src = slot.originalUrl;
+      const label = slot.kind === 'new' ? 'Nova imagem' : 'Imagem atual';
+      grid.insertAdjacentHTML('beforeend', 
+        '<div class="item-preview-card" data-crop-index="' + index + '">' +
+          '<div class="item-crop-heading">Imagem ' + (index + 1) + ' de ' + itemImageSlots.length + ' <span class="muted">(' + label + ')</span></div>' +
+          '<div class="item-image-preview crop-stage ' + ratioClass + '" data-crop-stage>' +
+            '<img src="' + escapeHtml(src) + '" alt="Recorte da imagem ' + (index + 1) + '" draggable="false" />' +
+            '<span class="crop-guide" aria-hidden="true"></span>' +
+          '</div>' +
+          '<label class="crop-zoom-label">Ajustar zoom' +
+            '<input type="range" min="1" max="3" step="0.01" value="' + Number(slot.crop?.zoom || 1) + '" data-crop-zoom="' + index + '" />' +
+          '</label>' +
+          '<div class="item-crop-actions">' +
+            '<button type="button" class="btn btn-outline btn-sm crop-move-btn sfx-interactive" data-crop-move="-1" aria-label="Mover imagem para a esquerda" title="Mover para a esquerda"' + (index === 0 ? ' disabled' : '') + '>←</button>' +
+            '<button type="button" class="btn btn-outline btn-sm crop-move-btn sfx-interactive" data-crop-move="1" aria-label="Mover imagem para a direita" title="Mover para a direita"' + (index === itemImageSlots.length - 1 ? ' disabled' : '') + '>→</button>' +
+            '<button type="button" class="btn btn-outline btn-sm sfx-interactive" data-crop-remove="' + index + '">Remover</button>' +
+            '<button type="button" class="btn btn-outline btn-sm sfx-interactive" data-crop-replace="' + index + '">Substituir</button>' +
+          '</div>' +
+          '<small class="muted item-crop-filename">' + escapeHtml(slot.name || ('imagem-' + (index + 1))) + ' - arraste para enquadrar</small>' +
+          '<input type="file" accept="image/*" class="hidden" data-crop-replace-input="' + index + '" />' +
+        '</div>');
     });
+
     grid.querySelectorAll('[data-crop-stage]').forEach(stage => {
       const card = stage.closest('[data-crop-index]');
       const index = Number(card.dataset.cropIndex);
       const img = stage.querySelector('img');
       let dragging = false, startX = 0, startY = 0, originX = 0, originY = 0;
-      const paint = () => {
-        const s = itemCropStates[index];
-        img.style.transform = `translate(calc(-50% + ${s.x}px), calc(-50% + ${s.y}px)) scale(${s.zoom})`;
-      };
+
+      const paint = () => { if (img.naturalWidth) itemImageSlots[index].crop = applyCropToImage(stage, img, itemImageSlots[index].crop); };
       img.addEventListener('load', () => {
-        const stageRect = stage.getBoundingClientRect();
-        const coverScale = Math.max(stageRect.width / img.naturalWidth, stageRect.height / img.naturalHeight);
-        img.style.width = (img.naturalWidth * coverScale) + 'px';
-        img.style.height = (img.naturalHeight * coverScale) + 'px';
-        paint();
+        if (!itemImageSlots[index].crop) itemImageSlots[index].crop = { x: 0, y: 0, zoom: 1 };
+        itemImageSlots[index].crop = applyCropToImage(stage, img, itemImageSlots[index].crop);
+        const zoomInput = card.querySelector('[data-crop-zoom]');
+        if (zoomInput) zoomInput.value = String(itemImageSlots[index].crop.zoom);
       });
+      if (img.complete && img.naturalWidth) img.dispatchEvent(new Event('load'));
+
       stage.addEventListener('pointerdown', e => {
-        dragging = true; stage.setPointerCapture(e.pointerId);
+        if (!img.naturalWidth) return;
+        dragging = true; if (stage.setPointerCapture) stage.setPointerCapture(e.pointerId);
         startX = e.clientX; startY = e.clientY;
-        originX = itemCropStates[index].x; originY = itemCropStates[index].y;
+        originX = itemImageSlots[index].crop.x; originY = itemImageSlots[index].crop.y;
         stage.classList.add('is-dragging');
       });
       stage.addEventListener('pointermove', e => {
         if (!dragging) return;
-        const s = itemCropStates[index];
-        const scale = Math.max(stage.clientWidth / img.naturalWidth, stage.clientHeight / img.naturalHeight) * s.zoom;
-        const maxX = Math.max(0, (img.naturalWidth * scale - stage.clientWidth) / 2);
-        const maxY = Math.max(0, (img.naturalHeight * scale - stage.clientHeight) / 2);
-        s.x = Math.max(-maxX, Math.min(maxX, originX + e.clientX - startX));
-        s.y = Math.max(-maxY, Math.min(maxY, originY + e.clientY - startY));
+        const rect = stage.getBoundingClientRect();
+        const stageW = rect.width || 1;
+        const stageH = rect.height || 1;
+        itemImageSlots[index].crop.x = originX + (e.clientX - startX) / stageW;
+        itemImageSlots[index].crop.y = originY + (e.clientY - startY) / stageH;
+        itemImageSlots[index].crop = clampCrop(stage, img, itemImageSlots[index].crop);
         paint();
       });
       const stop = () => { dragging = false; stage.classList.remove('is-dragging'); };
-      stage.addEventListener('pointerup', stop); stage.addEventListener('pointercancel', stop);
+      stage.addEventListener('pointerup', stop);
+      stage.addEventListener('pointercancel', stop);
+      stage.addEventListener('pointerleave', stop);
+
       card.querySelector('[data-crop-zoom]').addEventListener('input', e => {
-        itemCropStates[index].zoom = Number(e.target.value); paint();
+        itemImageSlots[index].crop.zoom = Number(e.target.value);
+        itemImageSlots[index].crop = clampCrop(stage, img, itemImageSlots[index].crop);
+        paint();
+      });
+    });
+
+    grid.querySelectorAll('[data-crop-move]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const card = btn.closest('[data-crop-index]');
+        const i = Number(card?.dataset.cropIndex);
+        const j = i + Number(btn.dataset.cropMove);
+        if (!Number.isInteger(i) || j < 0 || j >= itemImageSlots.length) return;
+        [itemImageSlots[i], itemImageSlots[j]] = [itemImageSlots[j], itemImageSlots[i]];
+        renderItemImagePreviews();
+      });
+    });
+
+    grid.querySelectorAll('[data-crop-remove]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const i = Number(btn.dataset.cropRemove);
+        const removed = itemImageSlots.splice(i, 1)[0];
+        if (removed && removed.kind === 'new' && removed.originalUrl && removed.originalUrl.startsWith('blob:')) {
+          try { URL.revokeObjectURL(removed.originalUrl); } catch(_){}
+        }
+        renderItemImagePreviews();
+      });
+    });
+
+    grid.querySelectorAll('[data-crop-replace]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const i = Number(btn.dataset.cropReplace);
+        const inp = grid.querySelector('[data-crop-replace-input="' + i + '"]');
+        if (inp) inp.click();
+      });
+    });
+
+    grid.querySelectorAll('[data-crop-replace-input]').forEach(input => {
+      input.addEventListener('change', () => {
+        const file = input.files && input.files[0];
+        const i = Number(input.dataset.cropReplaceInput);
+        input.value = '';
+        if (!file || !itemImageSlots[i]) return;
+        if (file.type && !file.type.startsWith('image/')) {
+          showToast('Apenas arquivos de imagem são permitidos.', 'error');
+          return;
+        }
+        const url = URL.createObjectURL(file);
+        itemImageObjectUrls.push(url);
+        itemImageSlots[i] = {
+          kind: 'new',
+          originalUrl: url,
+          displayUrl: '',
+          file,
+          crop: { x: 0, y: 0, zoom: 1 },
+          name: file.name,
+          originalName: file.name
+        };
+        renderItemImagePreviews();
       });
     });
   }
 
-  async function createCroppedImage(file, index) {
-    const state = itemCropStates[index] || { x: 0, y: 0, zoom: 1 };
+  function addFilesToItemSlots(files) {
+    const rawList = Array.from(files || []);
+    const list = rawList.filter(file => file && (!file.type || file.type.startsWith('image/')));
+    if (list.length !== rawList.length) {
+      showToast('Apenas arquivos de imagem são permitidos.', 'error');
+    }
+    if (list.length === 0) return;
+    const remaining = Math.max(0, 3 - itemImageSlots.length);
+    if (remaining === 0) {
+      showToast('Cada item pode ter no maximo 3 imagens. Remova uma para adicionar outra.', 'error');
+      return;
+    }
+    const toAdd = list.slice(0, remaining);
+    if (list.length > remaining) showToast('Somente as primeiras imagens foram adicionadas (limite de 3).', 'error');
+    toAdd.forEach(file => {
+      const url = URL.createObjectURL(file);
+      itemImageObjectUrls.push(url);
+      itemImageSlots.push({
+        kind: 'new',
+        originalUrl: url,
+        displayUrl: '',
+        file,
+        crop: { x: 0, y: 0, zoom: 1 },
+        name: file.name,
+        originalName: file.name
+      });
+    });
+    renderItemImagePreviews();
+  }
+
+  function loadExistingItemSlots(item) {
+    clearItemImagePreviews();
+    const metas = Array.isArray(item?.images_meta) && item.images_meta.length
+      ? item.images_meta
+      : (Array.isArray(item?.images) ? item.images : (item?.image_url ? [item.image_url] : [])).map(u => ({ image_url: u, original_image_url: u, crop: null }));
+    itemImageSlots = metas.slice(0, 3).map((m, idx) => ({
+      kind: 'existing',
+      originalUrl: m.original_image_url || m.image_url,
+      displayUrl: m.image_url,
+      file: null,
+      crop: (m.crop && typeof m.crop === 'object')
+        ? { x: Number(m.crop.x) || 0, y: Number(m.crop.y) || 0, zoom: Math.min(3, Math.max(1, Number(m.crop.zoom) || 1)) }
+        : { x: 0, y: 0, zoom: 1 },
+      name: 'Imagem ' + (idx + 1),
+      originalName: 'imagem-' + (idx + 1)
+    }));
+    renderItemImagePreviews();
+  }
+
+  async function renderCroppedFileFromSlot(slot, index) {
+    const src = slot.originalUrl;
     const image = await new Promise((resolve, reject) => {
       const img = new Image();
+      if (!src.startsWith('blob:') && !src.startsWith('data:')) img.crossOrigin = 'anonymous';
       img.onload = () => resolve(img);
-      img.onerror = reject;
-      img.src = URL.createObjectURL(file);
+      img.onerror = () => reject(new Error('Falha ao carregar imagem para recorte.'));
+      img.src = src;
     });
-    const ratio = $('#item-image-ratio').value === '9:16' ? 9/16 : 1;
-    const outW = 1200, outH = Math.round(outW / ratio);
-    const scale = Math.max(outW / image.naturalWidth, outH / image.naturalHeight) * state.zoom;
-    const drawW = image.naturalWidth * scale, drawH = image.naturalHeight * scale;
-    const stage = $('#item-image-preview-grid').querySelector(`[data-crop-index="${index}"] [data-crop-stage]`);
-    const stageW = stage.clientWidth || 1;
-    const stageH = stage.clientHeight || 1;
-    const dx = state.x * (outW / stageW);
-    const dy = state.y * (outH / stageH);
+    const ratio = getItemRatio();
+    const outW = 1200;
+    const outH = Math.round(outW / ratio);
+    const stage = $('#item-image-preview-grid').querySelector('[data-crop-index="' + index + '"] [data-crop-stage]');
+    const stageRect = stage && stage.getBoundingClientRect ? stage.getBoundingClientRect() : null;
+    const stageW = (stageRect && stageRect.width) || (stage && stage.clientWidth) || 300;
+    const stageH = (stageRect && stageRect.height) || (stage && stage.clientHeight) || Math.round(stageW / ratio);
+    const cover = Math.max(stageW / image.naturalWidth, stageH / image.naturalHeight);
+    const baseW = image.naturalWidth * cover;
+    const baseH = image.naturalHeight * cover;
+    const crop = clampCrop(stage || { getBoundingClientRect: () => ({ width: stageW, height: stageH }) }, image, slot.crop || {x:0,y:0,zoom:1});
+    const zoom = crop.zoom;
+    const scaledW = baseW * zoom;
+    const scaledH = baseH * zoom;
+    const offsetX = crop.x * stageW;
+    const offsetY = crop.y * stageH;
+    const scaleOut = outW / stageW;
+    const drawW = scaledW * scaleOut;
+    const drawH = scaledH * scaleOut;
+    const dx = (outW - drawW) / 2 + offsetX * scaleOut;
+    const dy = (outH - drawH) / 2 + offsetY * scaleOut;
+
     const canvas = document.createElement('canvas');
     canvas.width = outW; canvas.height = outH;
     const ctx = canvas.getContext('2d');
-    ctx.drawImage(image, (outW-drawW)/2 + dx, (outH-drawH)/2 + dy, drawW, drawH);
-    URL.revokeObjectURL(image.src);
-    return new Promise(resolve => canvas.toBlob(blob => resolve(new File([blob], file.name.replace(/\.[^.]+$/, '') + '-crop.jpg', {type:'image/jpeg'})), 'image/jpeg', .92));
+    ctx.fillStyle = '#120809';
+    ctx.fillRect(0, 0, outW, outH);
+    ctx.drawImage(image, dx, dy, drawW, drawH);
+
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.92));
+    if (!blob) throw new Error('Falha ao gerar recorte da imagem.');
+    const safeName = (slot.originalName || slot.name || ('imagem-' + (index+1))).replace(/\.[^.]+$/, '').replace(/[^a-zA-Z0-9-_]+/g, '-');
+    return { file: new File([blob], safeName + '-crop.jpg', { type: 'image/jpeg' }), crop };
   }
 
   function escapeHtml(str) {
@@ -584,6 +764,52 @@
     );
   }
 
+  // Imagens originais (sem recorte) alinhadas com a galeria exibida no item.
+  function getItemFullImages(item) {
+    const images = Array.isArray(item?.images) && item.images.length
+      ? item.images
+      : [item?.image_url || '/img/item-chave.svg'];
+    const meta = Array.isArray(item?.images_meta) ? item.images_meta : [];
+    return images.map((displayUrl, idx) => {
+      const m = meta[idx];
+      if (m && m.original_image_url) return m.original_image_url;
+      if (idx === 0 && item?.image_original_url) return item.image_original_url;
+      return displayUrl;
+    });
+  }
+
+  function ensureImageLightbox() {
+    let box = document.getElementById('image-lightbox');
+    if (box) return box;
+    box = document.createElement('div');
+    box.id = 'image-lightbox';
+    box.className = 'image-lightbox hidden';
+    box.setAttribute('role', 'dialog');
+    box.setAttribute('aria-modal', 'true');
+    box.setAttribute('aria-label', 'Imagem completa do item');
+    box.innerHTML = '<img alt="Imagem completa do item" />';
+    box.addEventListener('click', closeImageLightbox);
+    document.body.appendChild(box);
+    window.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') closeImageLightbox();
+    });
+    return box;
+  }
+
+  function openImageLightbox(src, alt) {
+    if (!src) return;
+    const box = ensureImageLightbox();
+    const img = box.querySelector('img');
+    img.src = src;
+    img.alt = alt || 'Imagem completa do item';
+    box.classList.remove('hidden');
+  }
+
+  function closeImageLightbox() {
+    const box = document.getElementById('image-lightbox');
+    if (box) box.classList.add('hidden');
+  }
+
   function buildItemCardHtml(item) {
     const stock = getItemStockStatus(item);
     const oosClass = stock.available ? '' : 'out-of-stock';
@@ -615,7 +841,7 @@
     return `
       <article class="item-card ${oosClass} ${couponGlowClass}" data-card-item="${item.id}" data-in-stock="${stock.available ? '1' : '0'}">
         <div class="item-image-wrap" data-image-ratio="${item.image_ratio === '9:16' ? '9:16' : '1:1'}" data-gallery-images="${escapeHtml(JSON.stringify(itemImages))}">
-          <img class="image-fit-contain" data-item-gallery-image src="${escapeHtml(itemImages[0])}" alt="${escapeHtml(item.name)}" loading="lazy" />
+          <img class="image-fit-contain" data-item-gallery-image src="${escapeHtml(itemImages[0])}" alt="${escapeHtml(item.name)}" title="Clique duas vezes para ver a imagem completa" loading="lazy" />
           
           ${stockBadge}
           ${stampHtml}
@@ -715,13 +941,38 @@
     });
 
     container.querySelectorAll('.item-card').forEach(card => {
-      card.addEventListener('click', () => {
+      card.addEventListener('click', (event) => {
         const id = Number(card.dataset.cardItem);
-        if (card.dataset.inStock === '0') {
-          handleOutOfStockClick();
+        const run = () => {
+          if (card.dataset.inStock === '0') {
+            handleOutOfStockClick();
+            return;
+          }
+          openInspectModal(id);
+        };
+        const onImage = !!(event.target.closest && event.target.closest('.item-image-wrap'));
+        if (onImage) {
+          // Espera um pouco para distinguir clique simples de duplo clique na imagem.
+          if (card._imgClickTimer) clearTimeout(card._imgClickTimer);
+          card._imgClickTimer = setTimeout(() => {
+            card._imgClickTimer = null;
+            run();
+          }, 260);
           return;
         }
-        openInspectModal(id);
+        run();
+      });
+      card.addEventListener('dblclick', (event) => {
+        if (!event.target.closest || !event.target.closest('.item-image-wrap')) return;
+        if (card._imgClickTimer) {
+          clearTimeout(card._imgClickTimer);
+          card._imgClickTimer = null;
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        const item = state.items.find(i => i.id === Number(card.dataset.cardItem));
+        if (!item) return;
+        openImageLightbox(getItemFullImages(item)[0], item.name);
       });
     });
 
@@ -774,7 +1025,9 @@
 
     $('#inspect-content').innerHTML = `
       <div class="inspect-media ${stock.available ? '' : 'out-of-stock'}" data-image-ratio="${item.image_ratio === '9:16' ? '9:16' : '1:1'}" data-gallery-images="${escapeHtml(JSON.stringify(itemImages))}">
-        <img data-inspect-gallery-image src="${escapeHtml(itemImages[0])}" alt="${escapeHtml(item.name)}" />
+        <div class="inspect-image-frame">
+          <img data-inspect-gallery-image src="${escapeHtml(itemImages[0])}" alt="${escapeHtml(item.name)}" title="Clique duas vezes para ver a imagem completa" />
+        </div>
         ${galleryControls}
         ${stock.stamp ? `<div class="sold-stamp">${escapeHtml(stock.stamp)}</div>` : ''}
       </div>
@@ -822,6 +1075,16 @@
         updateInspectGallery(gallery, current + Number(btn.dataset.inspectGalleryStep));
       });
     });
+    const inspectImageEl = $('#inspect-content [data-inspect-gallery-image]');
+    if (inspectImageEl) {
+      inspectImageEl.addEventListener('dblclick', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        const idx = Number(inspectImageEl.dataset.galleryIndex || 0);
+        const originals = getItemFullImages(item);
+        openImageLightbox(originals[idx] || itemImages[idx], item.name);
+      });
+    }
     $('#inspect-content').querySelectorAll('[data-inspect-gallery-dot]').forEach(dot => {
       dot.addEventListener('click', event => {
         event.stopPropagation();
@@ -1447,23 +1710,18 @@
     $('#item-description').value = item ? item.description : '';
     $('#item-effects').value = item ? (item.effects || '') : '';
     $('#item-history-lore').value = item ? (item.history_lore || '') : '';
-    $('#item-image-ratio').value = item?.image_ratio === '9:16' ? '9:16' : '1:1';
+    $('#item-image-ratio').value = '9:16';
     $('#item-price').value = item ? item.price : '';
     $('#item-estoque-inicial').value = item ? (item.estoque_inicial ?? 1) : 1;
     $('#item-estoque-atual').value = item ? (item.estoque_atual ?? 1) : 1;
     $('#item-stock').value = item ? (item.in_stock ? '1' : '0') : '1';
     $('#item-exclusive').value = item ? (item.is_exclusive ? '1' : '0') : '0';
+
     clearItemImagePreviews();
-    $('#item-images').value = '';
+    const fileInput = $('#item-images');
+    if (fileInput) fileInput.value = '';
     const currentGallery = $('#item-image-current-gallery');
-    const currentImages = item?.images?.length ? item.images : (item?.image_url ? [item.image_url] : []);
-    currentGallery.innerHTML = currentImages.map((url, index) => `
-      <div class="item-current-image">
-        <img src="${escapeHtml(url)}" alt="Imagem atual ${index + 1} de ${escapeHtml(item.name)}" />
-        <span>Imagem ${index + 1}</span>
-      </div>
-    `).join('');
-    currentGallery.classList.toggle('hidden', currentImages.length === 0);
+    if (currentGallery) { currentGallery.innerHTML = ''; currentGallery.classList.add('hidden'); }
 
     $('#item-visibility-wrap').classList.toggle('hidden', $('#item-exclusive').value !== '1');
 
@@ -1486,6 +1744,14 @@
     `).join('');
 
     openModal('modal-item');
+    const itemModalBox = $('#modal-item .modal-box');
+    if (itemModalBox) itemModalBox.scrollTop = 0;
+    // Renderiza os crops só depois do modal visível, para o palco ter dimensões reais.
+    if (item) {
+      loadExistingItemSlots(item);
+    } else {
+      renderItemImagePreviews(); // empty state
+    }
   }
 
   // ==================== ADMIN: CUPONS ====================
@@ -2076,16 +2342,33 @@
     $('#item-exclusive').addEventListener('change', () => {
       $('#item-visibility-wrap').classList.toggle('hidden', $('#item-exclusive').value !== '1');
     });
-    $('#item-images').addEventListener('change', () => {
-      createItemImagePreviews(Array.from($('#item-images').files || []));
+    $('#item-images').addEventListener('change', (e) => {
+      addFilesToItemSlots(Array.from(e.target.files || []));
+      e.target.value = ''; // permite selecionar o mesmo arquivo novamente
     });
     $('#item-image-ratio').addEventListener('change', () => {
-      createItemImagePreviews(Array.from($('#item-images').files || []));
+      // Mantém as imagens e crops atuais, apenas re-renderiza no novo formato
+      renderItemImagePreviews();
+    });
+    window.addEventListener('resize', () => {
+      const modal = $('#modal-item');
+      if (modal && !modal.classList.contains('hidden') && itemImageSlots.length) {
+        renderItemImagePreviews();
+      }
     });
     $('#btn-new-item').addEventListener('click', () => openItemModal(null));
     $('#form-item').addEventListener('submit', async (e) => {
       e.preventDefault();
       const id = $('#item-id').value;
+      if (itemImageSlots.length === 0) {
+        showToast('Selecione ao menos 1 imagem para o item.', 'error');
+        return;
+      }
+      if (itemImageSlots.length > 3) {
+        showToast('Cada item pode ter no máximo 3 imagens.', 'error');
+        return;
+      }
+
       const fd = new FormData();
       fd.append('name', $('#item-name').value.trim());
       fd.append('description', $('#item-description').value.trim());
@@ -2105,10 +2388,35 @@
       fd.append('visible_user_ids', JSON.stringify(visIds));
 
       try {
-        const selectedImages = Array.from($('#item-images').files || []);
-        for (let index = 0; index < selectedImages.length; index++) {
-          fd.append('images', await createCroppedImage(selectedImages[index], index));
+        const displaySlotIndexes = [];
+        const originalSlotIndexes = [];
+        const galleryMeta = [];
+
+        for (let index = 0; index < itemImageSlots.length; index++) {
+          const slot = itemImageSlots[index];
+          const rendered = await renderCroppedFileFromSlot(slot, index);
+          slot.crop = rendered.crop;
+
+          fd.append('images', rendered.file);
+          displaySlotIndexes.push(index);
+
+          if (slot.kind === 'new' && slot.file) {
+            fd.append('original_images', slot.file);
+            originalSlotIndexes.push(index);
+          }
+
+          galleryMeta.push({
+            slot: index,
+            image_url: slot.kind === 'existing' ? slot.displayUrl : '',
+            original_url: slot.kind === 'existing' ? slot.originalUrl : '',
+            crop: rendered.crop
+          });
         }
+
+        fd.append('new_file_slot_indexes', JSON.stringify(displaySlotIndexes));
+        fd.append('original_file_slot_indexes', JSON.stringify(originalSlotIndexes));
+        fd.append('gallery_meta', JSON.stringify(galleryMeta));
+
         await api(id ? `/api/items/${id}` : '/api/items', {
           method: id ? 'PUT' : 'POST',
           body: fd

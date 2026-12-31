@@ -172,6 +172,13 @@ function initDatabase() {
   ensureColumn('items', 'history_lore', "TEXT DEFAULT ''");
   ensureColumn('items', 'image_fit', "TEXT NOT NULL DEFAULT 'cover'");
   ensureColumn('items', 'image_ratio', "TEXT NOT NULL DEFAULT '1:1'");
+  ensureColumn('items', 'image_original_url', "TEXT");
+  ensureColumn('items', 'image_crop_json', "TEXT");
+  ensureColumn('item_gallery_images', 'original_image_url', "TEXT");
+  ensureColumn('item_gallery_images', 'crop_json', "TEXT");
+  // Backfill: keep originals for legacy rows so crop can be re-adjusted later.
+  db.exec("UPDATE items SET image_original_url = image_url WHERE image_original_url IS NULL AND image_url IS NOT NULL");
+  db.exec("UPDATE item_gallery_images SET original_image_url = image_url WHERE original_image_url IS NULL AND image_url IS NOT NULL");
   ensureColumn('items', 'estoque_inicial', 'INTEGER NOT NULL DEFAULT 1');
   ensureColumn('items', 'estoque_atual', 'INTEGER NOT NULL DEFAULT 1');
   ensureColumn('items', 'is_exclusive', 'INTEGER NOT NULL DEFAULT 0');

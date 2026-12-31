@@ -617,16 +617,14 @@
         <div class="form-group">
           <label for="item-image-ratio">Formato de exibição da imagem</label>
           <select id="item-image-ratio">
-            <option value="1:1">Quadrado (1:1)</option>
             <option value="9:16">Retrato (9:16)</option>
           </select>
-          <small class="muted">Escolha o formato e arraste cada imagem para enquadrar. O recorte será salvo no item.</small>
+          <small class="muted">Formato fixo em retrato 9:16. Arraste cada imagem e use o zoom para enquadrar. O recorte será salvo no item.</small>
         </div>
         <div class="form-group">
           <label for="item-images">Imagens do Item (até 3)</label>
           <input type="file" id="item-images" accept="image/*" multiple aria-describedby="item-images-help" />
-          <small class="muted" id="item-images-help">Selecione até 3 imagens de uma vez (Ctrl ou Shift para marcar várias). Ao editar, novas imagens substituem a galeria atual.</small>
-          <div id="item-image-current-gallery" class="item-image-current-gallery hidden"></div>
+          <small class="muted" id="item-images-help">Selecione até 3 imagens de uma vez (Ctrl ou Shift para marcar várias). Você pode adicionar mais depois, substituir ou remover cada imagem individualmente.</small>
           <div id="item-image-preview-grid" class="item-image-preview-grid"></div>
         </div>
         <div class="modal-actions">
