@@ -30,6 +30,63 @@
     shopCarouselTimers = [];
   }
 
+  // Mantém os cards do carrossel exatamente com o mesmo tamanho dos cards do grid padrão.
+  function updateShopCarouselCardWidths() {
+    const container = $('#shop-sections');
+    if (!container) return;
+    const gap = 22;
+    const narrow = window.matchMedia('(max-width: 900px)').matches;
+    container.querySelectorAll('.carousel-track').forEach(track => {
+      const width = track.clientWidth;
+      if (!width) return;
+      let cardWidth;
+      if (narrow) {
+        cardWidth = width;
+      } else {
+        const cols = Math.max(1, Math.min(5, Math.floor((width + gap) / (295 + gap))));
+        cardWidth = (width - gap * (cols - 1)) / cols;
+      }
+      track.style.setProperty('--carousel-card-width', `${Math.max(180, cardWidth)}px`);
+    });
+  }
+
+  function animateCarouselScroll(track, targetLeft, wrapper) {
+    const maxScroll = Math.max(0, track.scrollWidth - track.clientWidth);
+    const target = Math.max(0, Math.min(maxScroll, targetLeft));
+    const start = track.scrollLeft;
+    const delta = target - start;
+    if (Math.abs(delta) < 1) return;
+
+    if (wrapper) {
+      wrapper.classList.remove('is-sliding');
+      void wrapper.offsetWidth;
+      wrapper.classList.add('is-sliding');
+      clearTimeout(wrapper._slideClearTimer);
+      wrapper._slideClearTimer = setTimeout(() => wrapper.classList.remove('is-sliding'), 860);
+    }
+
+    if (track._slideRaf) { cancelAnimationFrame(track._slideRaf); track._slideRaf = null; }
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      track.scrollLeft = target;
+      return;
+    }
+    const duration = Math.min(900, Math.max(480, 460 + Math.abs(delta) * 0.28));
+    const startedAt = performance.now();
+    const ease = t => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+    const run = now => {
+      if (!document.body.contains(track)) { track._slideRaf = null; return; }
+      const progress = Math.min(1, (now - startedAt) / duration);
+      track.scrollLeft = start + delta * ease(progress);
+      if (progress < 1) {
+        track._slideRaf = requestAnimationFrame(run);
+      } else {
+        track._slideRaf = null;
+        track.scrollLeft = target;
+      }
+    };
+    track._slideRaf = requestAnimationFrame(run);
+  }
+
   function revokeItemObjectUrls() {
     itemImageObjectUrls.forEach(u => { try { URL.revokeObjectURL(u); } catch(_){} });
     itemImageObjectUrls = [];
@@ -927,6 +984,8 @@
       ? item.images
       : [item.image_url || '/img/item-chave.svg'];
     const isAdmin = state.user?.role === 'admin';
+    const isUnique = Number(item.estoque_inicial) === 1;
+    const uniqueClass = isUnique ? 'is-unique' : '';
     const actionBtn = isAdmin
       ? `<button class="btn btn-outline btn-sm sfx-interactive" data-admin-edit-item="${item.id}">Editar</button>`
       : (stock.available
@@ -934,7 +993,7 @@
           : `<button class="btn btn-outline btn-sm sfx-interactive" data-oos-click="${item.id}">Indisponível</button>`);
 
     return `
-      <article class="item-card ${oosClass} ${couponGlowClass}" data-card-item="${item.id}" data-in-stock="${stock.available ? '1' : '0'}">
+      <article class="item-card ${oosClass} ${couponGlowClass} ${uniqueClass}" data-card-item="${item.id}" data-in-stock="${stock.available ? '1' : '0'}">
         <div class="item-image-wrap" data-image-ratio="1:1" data-gallery-images="${escapeHtml(JSON.stringify(itemImages))}">
           <img class="image-fit-contain" data-item-gallery-image src="${escapeHtml(itemImages[0])}" alt="${escapeHtml(item.name)}" title="Clique duas vezes para ver a imagem completa" loading="lazy" />
           
@@ -1003,37 +1062,43 @@
     }
 
     container.innerHTML = sectionsHtml.join('');
+    updateShopCarouselCardWidths();
 
-    // Setas do carrossel com som
+    // Setas do carrossel com som e deslize suave
     container.querySelectorAll('.carousel-arrow').forEach(btn => {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
         window.AgioAudio?.playSfx('seta');
-        const track = btn.parentElement.querySelector('.carousel-track');
+        const wrapper = btn.closest('.carousel-wrapper');
+        const track = wrapper.querySelector('.carousel-track');
         const dir = Number(btn.dataset.carouselDir);
-        track.scrollBy({ left: dir * 630, behavior: 'smooth' });
+        const card = track.querySelector('.item-card');
+        const step = (card ? card.getBoundingClientRect().width : 295) + 22;
+        animateCarouselScroll(track, track.scrollLeft + dir * step, wrapper);
       });
     });
 
-    // Carrossel automático da vitrine: avança sozinho, volta ao início ao chegar no fim;
-    // setas continuam manuais, pausa com o mouse em cima e reinicia o timer ao interagir.
+    // Carrossel automático da vitrine: desliza sozinho com o mesmo efeito das setas,
+    // volta ao início ao chegar no fim, pausa com o mouse em cima e reinicia o timer ao interagir.
     container.querySelectorAll('.carousel-track').forEach(track => {
-      const control = { timer: null };
+      const control = { timer: null, paused: false };
       const advance = () => {
         if (!document.body.contains(track)) { clearInterval(control.timer); control.timer = null; return; }
         const card = track.querySelector('.item-card');
-        const gap = 20;
-        const step = (card ? card.getBoundingClientRect().width : 295) + gap;
+        const step = (card ? card.getBoundingClientRect().width : 295) + 22;
         const maxScroll = track.scrollWidth - track.clientWidth;
         if (maxScroll <= 4) return;
+        const wrapper = track.closest('.carousel-wrapper');
         if (track.scrollLeft >= maxScroll - 8) {
-          track.scrollTo({ left: 0, behavior: 'smooth' });
+          animateCarouselScroll(track, 0, wrapper);
         } else {
-          track.scrollBy({ left: step, behavior: 'smooth' });
+          animateCarouselScroll(track, track.scrollLeft + step, wrapper);
         }
       };
       const start = () => {
         if (control.timer) clearInterval(control.timer);
+        control.timer = null;
+        if (control.paused) return;
         control.timer = setInterval(advance, 4200);
       };
       start();
@@ -1041,8 +1106,15 @@
       const wrapper = track.closest('.carousel-wrapper');
       if (wrapper) {
         wrapper.querySelectorAll('.carousel-arrow').forEach(btn => btn.addEventListener('click', start));
-        wrapper.addEventListener('mouseenter', () => { if (control.timer) clearInterval(control.timer); control.timer = null; });
-        wrapper.addEventListener('mouseleave', start);
+        wrapper.addEventListener('mouseenter', () => {
+          control.paused = true;
+          if (control.timer) clearInterval(control.timer);
+          control.timer = null;
+        });
+        wrapper.addEventListener('mouseleave', () => {
+          control.paused = false;
+          start();
+        });
       }
     });
 
@@ -1182,9 +1254,16 @@
     const updateInspectGallery = (gallery, requestedIndex) => {
       const images = JSON.parse(gallery.dataset.galleryImages);
       const image = gallery.querySelector('[data-inspect-gallery-image]');
+      const current = Number(image.dataset.galleryIndex || 0);
       const next = (requestedIndex + images.length) % images.length;
+      const direction = requestedIndex >= current ? 1 : -1;
       image.dataset.galleryIndex = String(next);
       image.src = images[next];
+      if (next !== current) {
+        image.classList.remove('slide-next', 'slide-prev');
+        void image.offsetWidth;
+        image.classList.add(direction > 0 ? 'slide-next' : 'slide-prev');
+      }
       const counter = gallery.querySelector('.inspect-gallery-controls span');
       if (counter) counter.textContent = `${next + 1} / ${images.length}`;
       gallery.querySelectorAll('[data-inspect-gallery-dot]').forEach((dot, idx) => {
@@ -2517,6 +2596,7 @@
       renderItemImagePreviews();
     });
     window.addEventListener('resize', () => {
+      updateShopCarouselCardWidths();
       const modal = $('#modal-item');
       if (modal && !modal.classList.contains('hidden') && itemImageSlots.length) {
         renderItemImagePreviews();
