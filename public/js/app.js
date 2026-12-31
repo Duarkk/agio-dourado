@@ -589,12 +589,26 @@
   // ==================== CONTROLES DE IMERSÃO ====================
   function initImmersionControls() {
     const coinsCb = $('#toggle-coins');
+    const uniqueGlowCb = $('#toggle-unique-glow');
     const sfxCb = $('#toggle-sfx');
     const musicCb = $('#toggle-music');
 
     const savedCoins = localStorage.getItem('agio_coins') === '1';
     coinsCb.checked = savedCoins;
     window.AgioCoins?.setEnabled(savedCoins);
+
+    const applyUniqueGlow = (enabled) => {
+      document.body.classList.toggle('hide-unique-glow', !enabled);
+    };
+    const savedUniqueGlow = localStorage.getItem('agio_unique_glow') !== '0';
+    if (uniqueGlowCb) {
+      uniqueGlowCb.checked = savedUniqueGlow;
+      applyUniqueGlow(savedUniqueGlow);
+      uniqueGlowCb.addEventListener('change', () => {
+        localStorage.setItem('agio_unique_glow', uniqueGlowCb.checked ? '1' : '0');
+        applyUniqueGlow(uniqueGlowCb.checked);
+      });
+    }
 
     sfxCb.checked = window.AgioAudio?.isSfxEnabled() ?? true;
     musicCb.checked = window.AgioAudio?.isMusicEnabled() ?? true;

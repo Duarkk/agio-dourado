@@ -2443,6 +2443,21 @@ body.balance-debit::before {
     animation: none;
   }
 }
+/* Opção "Brilho Dourado nos Itens Únicos" desligada nos Controles de Imersão */
+body.hide-unique-glow .item-card.is-unique {
+  border-color: var(--border-gold);
+  box-shadow: var(--shadow-deep);
+  animation: none;
+}
+body.hide-unique-glow .item-card.is-unique::before,
+body.hide-unique-glow .item-card.is-unique::after {
+  display: none;
+  animation: none;
+}
+body.hide-unique-glow .item-card.is-unique:hover {
+  border-color: var(--gold-bright);
+  box-shadow: 0 22px 46px rgba(0, 0, 0, 0.95), 0 0 22px rgba(212, 175, 55, 0.22);
+}
 
 /* Ajuste de imagem do contrato (capa do card + modal) */
 .contract-crop-grid {
