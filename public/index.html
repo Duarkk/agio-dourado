@@ -773,8 +773,31 @@
           <textarea id="contract-punishment" rows="2" placeholder="Descreva a consequência..."></textarea>
         </div>
         <div class="form-group">
-          <label for="contract-image">Imagem Anexada (salva em /public/uploads)</label>
+          <label for="contract-image">Imagem do Contrato</label>
           <input type="file" id="contract-image" accept="image/*" />
+          <small class="muted">A mesma imagem aparece em dois formatos: capa do card (paisagem) e modal (retrato 9:16). Arraste e ajuste o zoom de cada um abaixo.</small>
+          <div id="contract-image-previews" class="contract-crop-grid hidden">
+            <div class="item-preview-card">
+              <div class="item-crop-heading">Capa do card (paisagem)</div>
+              <div class="item-image-preview contract-crop-card crop-stage" data-contract-stage="card">
+                <img alt="Ajuste da capa do contrato" draggable="false" />
+                <span class="crop-guide" aria-hidden="true"></span>
+              </div>
+              <label class="crop-zoom-label">Ajustar zoom
+                <input type="range" min="1" max="3" step="0.01" value="1" data-contract-zoom="card" />
+              </label>
+            </div>
+            <div class="item-preview-card">
+              <div class="item-crop-heading">Modal (retrato 9:16)</div>
+              <div class="item-image-preview image-preview-portrait crop-stage" data-contract-stage="modal">
+                <img alt="Ajuste da imagem do modal do contrato" draggable="false" />
+                <span class="crop-guide" aria-hidden="true"></span>
+              </div>
+              <label class="crop-zoom-label">Ajustar zoom
+                <input type="range" min="1" max="3" step="0.01" value="1" data-contract-zoom="modal" />
+              </label>
+            </div>
+          </div>
         </div>
         <div class="modal-actions">
           <button type="button" class="btn btn-outline sfx-interactive" data-close-modal="modal-contract">Cancelar</button>

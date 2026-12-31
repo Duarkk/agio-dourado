@@ -114,6 +114,21 @@ const itemUploadFields = upload.fields([
   { name: 'original_images', maxCount: 3 }   // arquivos originais (usados para permitir re-recorte sem perda)
 ]);
 
+const contractUploadFields = upload.fields([
+  { name: 'image', maxCount: 1 },       // original enviado pelo mestre
+  { name: 'card_image', maxCount: 1 },  // recorte paisagem exibido no card
+  { name: 'modal_image', maxCount: 1 }  // recorte 9:16 exibido no modal
+]);
+
+function getContractUploaded(req) {
+  const files = (req.files && !Array.isArray(req.files)) ? req.files : {};
+  return {
+    original: Array.isArray(files.image) ? files.image[0] : null,
+    card: Array.isArray(files.card_image) ? files.card_image[0] : null,
+    modal: Array.isArray(files.modal_image) ? files.modal_image[0] : null
+  };
+}
+
 function getUploadedMap(req) {
   const files = (req.files && !Array.isArray(req.files)) ? req.files : {};
   return {
@@ -382,6 +397,8 @@ function getContractsForUser(user) {
     }
     return rows.map(r => ({
       ...r,
+      image_crop: normalizeCrop(safeParseJson(r.image_crop_json, null)),
+      image_modal_crop: normalizeCrop(safeParseJson(r.image_modal_crop_json, null)),
       accepted_by_me: Boolean(r.accepted_by_me),
       acceptances: accMap.get(r.id) || []
     }));
@@ -389,6 +406,8 @@ function getContractsForUser(user) {
 
   return rows.map(r => ({
     ...r,
+    image_crop: normalizeCrop(safeParseJson(r.image_crop_json, null)),
+    image_modal_crop: normalizeCrop(safeParseJson(r.image_modal_crop_json, null)),
     accepted_by_me: Boolean(r.accepted_by_me)
   }));
 }
@@ -1371,7 +1390,7 @@ app.get('/api/contracts', requireAuth, (req, res) => {
   res.json(getContractsForUser(req.user));
 });
 
-app.post('/api/contracts', requireAdmin, upload.single('image'), (req, res) => {
+app.post('/api/contracts', requireAdmin, contractUploadFields, (req, res) => {
   const title = String(req.body?.title || '').trim();
   const description = String(req.body?.description || '').trim();
   const difficulty = String(req.body?.difficulty || 'Perigoso').trim();
@@ -1384,12 +1403,22 @@ app.post('/api/contracts', requireAdmin, upload.single('image'), (req, res) => {
     return res.status(400).json({ error: 'Título e descrição do contrato são obrigatórios.' });
   }
 
-  const imageUrl = req.file ? `/uploads/${req.file.filename}` : '/img/contract-necroterio.svg';
+  const files = getContractUploaded(req);
+  const originalUrl = files.original ? `/uploads/${files.original.filename}` : null;
+  const imageUrl = files.card ? `/uploads/${files.card.filename}` : (originalUrl || '/img/contract-necroterio.svg');
+  const imageOriginalUrl = originalUrl || imageUrl;
+  const imageModalUrl = files.modal ? `/uploads/${files.modal.filename}` : imageUrl;
+  const cardCrop = normalizeCrop(safeParseJson(req.body?.image_crop_json, null));
+  const modalCrop = normalizeCrop(safeParseJson(req.body?.image_modal_crop_json, null));
 
   const info = db.prepare(`
-    INSERT INTO contracts (title, description, image_url, difficulty, reward_money, reward_extras, deadline, punishment, status)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'open')
-  `).run(title, description, imageUrl, difficulty, rewardMoney, rewardExtras, deadline, punishment);
+    INSERT INTO contracts (title, description, image_url, image_original_url, image_crop_json, image_modal_url, image_modal_crop_json, difficulty, reward_money, reward_extras, deadline, punishment, status)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open')
+  `).run(
+    title, description, imageUrl, imageOriginalUrl, cardCrop ? JSON.stringify(cardCrop) : null,
+    imageModalUrl, modalCrop ? JSON.stringify(modalCrop) : null,
+    difficulty, rewardMoney, rewardExtras, deadline, punishment
+  );
 
   const created = db.prepare('SELECT * FROM contracts WHERE id = ?').get(Number(info.lastInsertRowid));
 
@@ -1403,7 +1432,7 @@ app.post('/api/contracts', requireAdmin, upload.single('image'), (req, res) => {
   res.status(201).json(created);
 });
 
-app.put('/api/contracts/:id', requireAdmin, upload.single('image'), (req, res) => {
+app.put('/api/contracts/:id', requireAdmin, contractUploadFields, (req, res) => {
   const id = Number(req.params.id);
   const existing = db.prepare('SELECT * FROM contracts WHERE id = ?').get(id);
   if (!existing) return res.status(404).json({ error: 'Contrato não encontrado.' });
@@ -1417,20 +1446,53 @@ app.put('/api/contracts/:id', requireAdmin, upload.single('image'), (req, res) =
   const punishment = req.body?.punishment !== undefined ? String(req.body.punishment).trim() : existing.punishment;
   const status = req.body?.status === 'closed' ? 'closed' : (req.body?.status === 'open' ? 'open' : existing.status);
 
-  let imageUrl = existing.image_url;
-  if (req.file) {
-    removeUploadedFileIfLocal(existing.image_url);
-    imageUrl = `/uploads/${req.file.filename}`;
+  const files = getContractUploaded(req);
+  let imageUrl = existing.image_url || '/img/contract-necroterio.svg';
+  let imageOriginalUrl = existing.image_original_url || imageUrl;
+  let imageModalUrl = existing.image_modal_url || imageUrl;
+  let imageCropJson = existing.image_crop_json || null;
+  let imageModalCropJson = existing.image_modal_crop_json || null;
+
+  if (files.original) imageOriginalUrl = `/uploads/${files.original.filename}`;
+  if (files.card) {
+    imageUrl = `/uploads/${files.card.filename}`;
+  } else if (files.original) {
+    imageUrl = `/uploads/${files.original.filename}`;
   }
+  if (files.modal) {
+    imageModalUrl = `/uploads/${files.modal.filename}`;
+  } else if (files.original && !files.card) {
+    imageModalUrl = `/uploads/${files.original.filename}`;
+  }
+  if (req.body?.image_crop_json !== undefined) {
+    const c = normalizeCrop(safeParseJson(req.body.image_crop_json, null));
+    imageCropJson = c ? JSON.stringify(c) : null;
+  }
+  if (req.body?.image_modal_crop_json !== undefined) {
+    const c = normalizeCrop(safeParseJson(req.body.image_modal_crop_json, null));
+    imageModalCropJson = c ? JSON.stringify(c) : null;
+  }
+  if (!imageOriginalUrl) imageOriginalUrl = imageUrl;
+  if (!imageModalUrl) imageModalUrl = imageUrl;
+
+  // Remove arquivos antigos que não são mais usados por nenhum dos três campos.
+  const keep = new Set([imageUrl, imageOriginalUrl, imageModalUrl].filter(Boolean));
+  [existing.image_url, existing.image_original_url, existing.image_modal_url].forEach(oldUrl => {
+    if (oldUrl && oldUrl.startsWith('/uploads/') && !keep.has(oldUrl)) removeUploadedFileIfLocal(oldUrl);
+  });
 
   db.prepare(`
     UPDATE contracts
-    SET title = ?, description = ?, image_url = ?, difficulty = ?, reward_money = ?,
+    SET title = ?, description = ?, image_url = ?, image_original_url = ?, image_crop_json = ?,
+        image_modal_url = ?, image_modal_crop_json = ?, difficulty = ?, reward_money = ?,
         reward_extras = ?, deadline = ?, punishment = ?, status = ?, updated_at = datetime('now', 'localtime')
     WHERE id = ?
-  `).run(title, description, imageUrl, difficulty, rewardMoney, rewardExtras, deadline, punishment, status, id);
+  `).run(
+    title, description, imageUrl, imageOriginalUrl, imageCropJson, imageModalUrl, imageModalCropJson,
+    difficulty, rewardMoney, rewardExtras, deadline, punishment, status, id
+  );
 
-  const updated = db.prepare('SELECT * FROM contracts WHERE id = ?').get(id);
+  const updated = getContractsForUser({ ...req.user, role: 'admin' }).find(c => c.id === id) || db.prepare('SELECT * FROM contracts WHERE id = ?').get(id);
   broadcastToAll('contracts_updated', { type: 'updated', contractId: id });
   res.json(updated);
 });
@@ -1452,7 +1514,7 @@ app.delete('/api/contracts/:id', requireAdmin, (req, res) => {
   const existing = db.prepare('SELECT * FROM contracts WHERE id = ?').get(id);
   if (!existing) return res.status(404).json({ error: 'Contrato não encontrado.' });
 
-  removeUploadedFileIfLocal(existing.image_url);
+  new Set([existing.image_url, existing.image_original_url, existing.image_modal_url]).forEach(u => removeUploadedFileIfLocal(u));
   db.prepare('DELETE FROM contracts WHERE id = ?').run(id);
   broadcastToAll('contracts_updated', { type: 'deleted', contractId: id });
   res.json({ ok: true });

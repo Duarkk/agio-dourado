@@ -22,6 +22,13 @@
   // ---------- IMAGE CROP / PREVIEW (create + edit) ----------
   let itemImageSlots = []; // { kind:'existing'|'new', originalUrl, displayUrl, file, crop:{x,y,zoom}, name, originalName }
   let itemImageObjectUrls = [];
+  let inspectCarouselTimer = null;
+  let shopCarouselTimers = [];
+
+  function stopShopCarousels() {
+    shopCarouselTimers.forEach(({ timer }) => { if (timer) clearInterval(timer); });
+    shopCarouselTimers = [];
+  }
 
   function revokeItemObjectUrls() {
     itemImageObjectUrls.forEach(u => { try { URL.revokeObjectURL(u); } catch(_){} });
@@ -39,10 +46,10 @@
     return 9/16;
   }
 
-  function getStageMetrics(stage, img, crop) {
+  function getStageMetrics(stage, img, crop, ratio = getItemRatio()) {
     const rect = stage.getBoundingClientRect();
     const stageW = rect.width || stage.clientWidth || 1;
-    const stageH = rect.height || Math.max(1, Math.round(stageW / getItemRatio()));
+    const stageH = rect.height || Math.max(1, Math.round(stageW / ratio));
     const natW = img.naturalWidth || 1;
     const natH = img.naturalHeight || 1;
     const cover = Math.max(stageW / natW, stageH / natH);
@@ -60,8 +67,8 @@
     return { stageW, stageH, baseW, baseH, zoom, maxX, maxY, maxXFrac, maxYFrac };
   }
 
-  function clampCrop(stage, img, crop) {
-    const m = getStageMetrics(stage, img, crop);
+  function clampCrop(stage, img, crop, ratio = getItemRatio()) {
+    const m = getStageMetrics(stage, img, crop, ratio);
     return {
       x: Math.min(m.maxXFrac, Math.max(-m.maxXFrac, Number(crop?.x) || 0)),
       y: Math.min(m.maxYFrac, Math.max(-m.maxYFrac, Number(crop?.y) || 0)),
@@ -69,9 +76,9 @@
     };
   }
 
-  function applyCropToImage(stage, img, crop) {
-    const safe = clampCrop(stage, img, crop);
-    const m = getStageMetrics(stage, img, safe);
+  function applyCropToImage(stage, img, crop, ratio = getItemRatio()) {
+    const safe = clampCrop(stage, img, crop, ratio);
+    const m = getStageMetrics(stage, img, safe, ratio);
     const px = safe.x * m.stageW;
     const py = safe.y * m.stageH;
     img.style.width = m.baseW + 'px';
@@ -258,29 +265,27 @@
     renderItemImagePreviews();
   }
 
-  async function renderCroppedFileFromSlot(slot, index) {
-    const src = slot.originalUrl;
-    const image = await new Promise((resolve, reject) => {
+  function loadImageForCrop(src) {
+    return new Promise((resolve, reject) => {
       const img = new Image();
       if (!src.startsWith('blob:') && !src.startsWith('data:')) img.crossOrigin = 'anonymous';
       img.onload = () => resolve(img);
       img.onerror = () => reject(new Error('Falha ao carregar imagem para recorte.'));
       img.src = src;
     });
-    const ratio = getItemRatio();
-    const outW = 1200;
-    const outH = Math.round(outW / ratio);
-    const stage = $('#item-image-preview-grid').querySelector('[data-crop-index="' + index + '"] [data-crop-stage]');
+  }
+
+  async function renderCroppedImage(src, stage, cropInput, ratio, outW, outH) {
+    const image = await loadImageForCrop(src);
     const stageRect = stage && stage.getBoundingClientRect ? stage.getBoundingClientRect() : null;
     const stageW = (stageRect && stageRect.width) || (stage && stage.clientWidth) || 300;
     const stageH = (stageRect && stageRect.height) || (stage && stage.clientHeight) || Math.round(stageW / ratio);
     const cover = Math.max(stageW / image.naturalWidth, stageH / image.naturalHeight);
     const baseW = image.naturalWidth * cover;
     const baseH = image.naturalHeight * cover;
-    const crop = clampCrop(stage || { getBoundingClientRect: () => ({ width: stageW, height: stageH }) }, image, slot.crop || {x:0,y:0,zoom:1});
-    const zoom = crop.zoom;
-    const scaledW = baseW * zoom;
-    const scaledH = baseH * zoom;
+    const crop = clampCrop(stage || { getBoundingClientRect: () => ({ width: stageW, height: stageH }) }, image, cropInput || { x: 0, y: 0, zoom: 1 }, ratio);
+    const scaledW = baseW * crop.zoom;
+    const scaledH = baseH * crop.zoom;
     const offsetX = crop.x * stageW;
     const offsetY = crop.y * stageH;
     const scaleOut = outW / stageW;
@@ -298,8 +303,98 @@
 
     const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.92));
     if (!blob) throw new Error('Falha ao gerar recorte da imagem.');
+    return { blob, crop };
+  }
+
+  async function renderCroppedFileFromSlot(slot, index) {
+    const stage = $('#item-image-preview-grid').querySelector('[data-crop-index="' + index + '"] [data-crop-stage]');
+    const ratio = getItemRatio();
+    const outW = 1200;
+    const outH = Math.round(outW / ratio);
+    const { blob, crop } = await renderCroppedImage(slot.originalUrl, stage, slot.crop, ratio, outW, outH);
     const safeName = (slot.originalName || slot.name || ('imagem-' + (index+1))).replace(/\.[^.]+$/, '').replace(/[^a-zA-Z0-9-_]+/g, '-');
     return { file: new File([blob], safeName + '-crop.jpg', { type: 'image/jpeg' }), crop };
+  }
+
+  // ---------- CROP DO CONTRATO (capa do card em paisagem + modal em 9:16) ----------
+  const CONTRACT_CARD_RATIO = 400 / 210;
+  const CONTRACT_MODAL_RATIO = 9 / 16;
+  const contractCrop = {
+    originalUrl: '',
+    file: null,
+    kind: 'none',
+    card: { x: 0, y: 0, zoom: 1 },
+    modal: { x: 0, y: 0, zoom: 1 }
+  };
+  let contractCropObjectUrl = '';
+
+  function contractStageEl(kind) { return document.querySelector('[data-contract-stage="' + kind + '"]'); }
+  function contractRatio(kind) { return kind === 'card' ? CONTRACT_CARD_RATIO : CONTRACT_MODAL_RATIO; }
+  function paintContractStage(kind) {
+    const stage = contractStageEl(kind);
+    const img = stage && stage.querySelector('img');
+    if (!stage || !img || !img.naturalWidth) return;
+    contractCrop[kind] = applyCropToImage(stage, img, contractCrop[kind], contractRatio(kind));
+    const zoom = document.querySelector('[data-contract-zoom="' + kind + '"]');
+    if (zoom) zoom.value = String(contractCrop[kind].zoom);
+  }
+  function showContractCropGrid(show) {
+    const grid = $('#contract-image-previews');
+    if (grid) grid.classList.toggle('hidden', !show);
+  }
+  function loadContractCropSource(url, opts = {}) {
+    contractCrop.originalUrl = url || '';
+    contractCrop.file = opts.file || null;
+    contractCrop.kind = opts.kind || (url ? 'existing' : 'none');
+    contractCrop.card = opts.card || { x: 0, y: 0, zoom: 1 };
+    contractCrop.modal = opts.modal || { x: 0, y: 0, zoom: 1 };
+    if (!url) { showContractCropGrid(false); return; }
+    showContractCropGrid(true);
+    ['card', 'modal'].forEach(kind => {
+      const stage = contractStageEl(kind);
+      const img = stage.querySelector('img');
+      img.onload = () => paintContractStage(kind);
+      img.src = url;
+      if (img.complete && img.naturalWidth) paintContractStage(kind);
+    });
+  }
+  function resetContractCrop() {
+    if (contractCropObjectUrl) { try { URL.revokeObjectURL(contractCropObjectUrl); } catch(_){} contractCropObjectUrl = ''; }
+    contractCrop.originalUrl = ''; contractCrop.file = null; contractCrop.kind = 'none';
+    contractCrop.card = { x: 0, y: 0, zoom: 1 }; contractCrop.modal = { x: 0, y: 0, zoom: 1 };
+    ['card', 'modal'].forEach(kind => { const s = contractStageEl(kind); const i = s && s.querySelector('img'); if (i) { i.onload = null; i.removeAttribute('src'); } });
+    showContractCropGrid(false);
+  }
+  function bindContractCropStage(kind) {
+    const stage = contractStageEl(kind);
+    if (!stage) return;
+    const img = stage.querySelector('img');
+    const zoom = document.querySelector('[data-contract-zoom="' + kind + '"]');
+    const ratio = contractRatio(kind);
+    let dragging = false, startX = 0, startY = 0, originX = 0, originY = 0;
+    stage.addEventListener('pointerdown', e => {
+      if (!img.naturalWidth) return;
+      dragging = true; if (stage.setPointerCapture) stage.setPointerCapture(e.pointerId);
+      startX = e.clientX; startY = e.clientY; originX = contractCrop[kind].x; originY = contractCrop[kind].y;
+      stage.classList.add('is-dragging');
+    });
+    stage.addEventListener('pointermove', e => {
+      if (!dragging) return;
+      const rect = stage.getBoundingClientRect();
+      contractCrop[kind].x = originX + (e.clientX - startX) / (rect.width || 1);
+      contractCrop[kind].y = originY + (e.clientY - startY) / (rect.height || 1);
+      contractCrop[kind] = clampCrop(stage, img, contractCrop[kind], ratio);
+      paintContractStage(kind);
+    });
+    const stop = () => { dragging = false; stage.classList.remove('is-dragging'); };
+    stage.addEventListener('pointerup', stop);
+    stage.addEventListener('pointercancel', stop);
+    stage.addEventListener('pointerleave', stop);
+    zoom.addEventListener('input', () => {
+      contractCrop[kind].zoom = Number(zoom.value);
+      contractCrop[kind] = clampCrop(stage, img, contractCrop[kind], ratio);
+      paintContractStage(kind);
+    });
   }
 
   function escapeHtml(str) {
@@ -840,7 +935,7 @@
 
     return `
       <article class="item-card ${oosClass} ${couponGlowClass}" data-card-item="${item.id}" data-in-stock="${stock.available ? '1' : '0'}">
-        <div class="item-image-wrap" data-image-ratio="9:16" data-gallery-images="${escapeHtml(JSON.stringify(itemImages))}">
+        <div class="item-image-wrap" data-image-ratio="1:1" data-gallery-images="${escapeHtml(JSON.stringify(itemImages))}">
           <img class="image-fit-contain" data-item-gallery-image src="${escapeHtml(itemImages[0])}" alt="${escapeHtml(item.name)}" title="Clique duas vezes para ver a imagem completa" loading="lazy" />
           
           ${stockBadge}
@@ -864,6 +959,7 @@
 
   function renderShopSections() {
     const container = $('#shop-sections');
+    stopShopCarousels();
     const selected = state.selectedTagIds;
     const tagsToDisplay = selected.size > 0
       ? state.tags.filter(t => selected.has(t.id))
@@ -917,6 +1013,37 @@
         const dir = Number(btn.dataset.carouselDir);
         track.scrollBy({ left: dir * 630, behavior: 'smooth' });
       });
+    });
+
+    // Carrossel automático da vitrine: avança sozinho, volta ao início ao chegar no fim;
+    // setas continuam manuais, pausa com o mouse em cima e reinicia o timer ao interagir.
+    container.querySelectorAll('.carousel-track').forEach(track => {
+      const control = { timer: null };
+      const advance = () => {
+        if (!document.body.contains(track)) { clearInterval(control.timer); control.timer = null; return; }
+        const card = track.querySelector('.item-card');
+        const gap = 20;
+        const step = (card ? card.getBoundingClientRect().width : 295) + gap;
+        const maxScroll = track.scrollWidth - track.clientWidth;
+        if (maxScroll <= 4) return;
+        if (track.scrollLeft >= maxScroll - 8) {
+          track.scrollTo({ left: 0, behavior: 'smooth' });
+        } else {
+          track.scrollBy({ left: step, behavior: 'smooth' });
+        }
+      };
+      const start = () => {
+        if (control.timer) clearInterval(control.timer);
+        control.timer = setInterval(advance, 4200);
+      };
+      start();
+      shopCarouselTimers.push(control);
+      const wrapper = track.closest('.carousel-wrapper');
+      if (wrapper) {
+        wrapper.querySelectorAll('.carousel-arrow').forEach(btn => btn.addEventListener('click', start));
+        wrapper.addEventListener('mouseenter', () => { if (control.timer) clearInterval(control.timer); control.timer = null; });
+        wrapper.addEventListener('mouseleave', start);
+      }
     });
 
     container.querySelectorAll('[data-add-cart]').forEach(btn => {
@@ -1091,6 +1218,31 @@
         updateInspectGallery(dot.closest('[data-gallery-images]'), Number(dot.dataset.inspectGalleryDot));
       });
     });
+
+    // Carrossel automático: avança sozinho a cada 4s; setas/bolinhas continuam manuais e reiniciam o timer.
+    if (inspectCarouselTimer) { clearInterval(inspectCarouselTimer); inspectCarouselTimer = null; }
+    const inspectGallery = $('#inspect-content [data-gallery-images]');
+    if (itemImages.length > 1 && inspectGallery) {
+      const scheduleInspectCarousel = () => {
+        if (inspectCarouselTimer) clearInterval(inspectCarouselTimer);
+        inspectCarouselTimer = setInterval(() => {
+          const modal = $('#modal-item-inspect');
+          const lb = document.getElementById('image-lightbox');
+          if (!modal || modal.classList.contains('hidden')) {
+            clearInterval(inspectCarouselTimer); inspectCarouselTimer = null; return;
+          }
+          if ((lb && !lb.classList.contains('hidden')) || inspectGallery.matches(':hover')) return;
+          const image = inspectGallery.querySelector('[data-inspect-gallery-image]');
+          if (!image) return;
+          const current = Number(image.dataset.galleryIndex || 0);
+          updateInspectGallery(inspectGallery, current + 1);
+        }, 4000);
+      };
+      scheduleInspectCarousel();
+      inspectGallery.querySelectorAll('[data-inspect-gallery-step], [data-inspect-gallery-dot]').forEach(btn => {
+        btn.addEventListener('click', scheduleInspectCarousel);
+      });
+    }
 
     $('#btn-open-item-lore').addEventListener('click', () => {
       $('#history-modal-title').textContent = `Histórico: ${item.name}`;
@@ -1344,7 +1496,9 @@
 
     $('#contract-read-content').innerHTML = `
       <div class="inspect-media ${c.status === 'closed' ? 'out-of-stock' : ''}">
-        <img src="${escapeHtml(c.image_url || '/img/contract-necroterio.svg')}" alt="${escapeHtml(c.title)}" />
+        <div class="inspect-image-frame">
+          <img src="${escapeHtml(c.image_modal_url || c.image_url || '/img/contract-necroterio.svg')}" alt="${escapeHtml(c.title)}" />
+        </div>
       </div>
       <div class="inspect-body">
         <span class="hero-kicker">Dificuldade: ${escapeHtml(c.difficulty)}</span>
@@ -1968,7 +2122,19 @@
     $('#contract-status').value = c ? c.status : 'open';
     $('#contract-punishment').value = c ? (c.punishment || '') : '';
     $('#contract-image').value = '';
+    resetContractCrop();
     openModal('modal-contract');
+    if (c) {
+      const cardUrl = c.image_url || '';
+      const hasCustom = cardUrl.startsWith('/uploads/');
+      if (hasCustom) {
+        loadContractCropSource(c.image_original_url || cardUrl, {
+          kind: 'existing',
+          card: c.image_crop || { x: 0, y: 0, zoom: 1 },
+          modal: c.image_modal_crop || { x: 0, y: 0, zoom: 1 }
+        });
+      }
+    }
   }
 
   // ==================== ADMIN: JOGADORES ====================
@@ -2479,6 +2645,20 @@
 
     // Admin: novo contrato
     $('#btn-new-contract').addEventListener('click', () => openContractModal(null));
+    bindContractCropStage('card');
+    bindContractCropStage('modal');
+    $('#contract-image').addEventListener('change', () => {
+      const file = $('#contract-image').files[0];
+      if (!file) return;
+      if (file.type && !file.type.startsWith('image/')) {
+        showToast('Apenas arquivos de imagem são permitidos.', 'error');
+        $('#contract-image').value = '';
+        return;
+      }
+      if (contractCropObjectUrl) { try { URL.revokeObjectURL(contractCropObjectUrl); } catch(_){} }
+      contractCropObjectUrl = URL.createObjectURL(file);
+      loadContractCropSource(contractCropObjectUrl, { file, kind: 'new' });
+    });
     $('#form-contract').addEventListener('submit', async (e) => {
       e.preventDefault();
       const id = $('#contract-id').value;
@@ -2491,8 +2671,19 @@
       fd.append('deadline', $('#contract-deadline').value.trim());
       fd.append('status', $('#contract-status').value);
       fd.append('punishment', $('#contract-punishment').value.trim());
-      if ($('#contract-image').files[0]) {
-        fd.append('image', $('#contract-image').files[0]);
+      if (contractCrop.originalUrl) {
+        if (contractCrop.file) fd.append('image', contractCrop.file);
+        try {
+          const cardRender = await renderCroppedImage(contractCrop.originalUrl, contractStageEl('card'), contractCrop.card, CONTRACT_CARD_RATIO, 800, 420);
+          const modalRender = await renderCroppedImage(contractCrop.originalUrl, contractStageEl('modal'), contractCrop.modal, CONTRACT_MODAL_RATIO, 1200, 2133);
+          fd.append('card_image', new File([cardRender.blob], 'contrato-card.jpg', { type: 'image/jpeg' }));
+          fd.append('modal_image', new File([modalRender.blob], 'contrato-modal.jpg', { type: 'image/jpeg' }));
+          fd.append('image_crop_json', JSON.stringify(cardRender.crop));
+          fd.append('image_modal_crop_json', JSON.stringify(modalRender.crop));
+        } catch (err) {
+          showToast(err.message || 'Falha ao gerar o recorte da imagem do contrato.', 'error');
+          return;
+        }
       }
 
       try {
