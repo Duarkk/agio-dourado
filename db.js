@@ -171,7 +171,9 @@ function initDatabase() {
   ensureColumn('items', 'effects', "TEXT DEFAULT ''");
   ensureColumn('items', 'history_lore', "TEXT DEFAULT ''");
   ensureColumn('items', 'image_fit', "TEXT NOT NULL DEFAULT 'cover'");
-  ensureColumn('items', 'image_ratio', "TEXT NOT NULL DEFAULT '1:1'");
+  ensureColumn('items', 'image_ratio', "TEXT NOT NULL DEFAULT '9:16'");
+  // Formato único da vitrine: todo item (inclusive legados em 1:1) passa a usar 9:16.
+  db.exec("UPDATE items SET image_ratio = '9:16' WHERE image_ratio IS NULL OR image_ratio <> '9:16'");
   ensureColumn('items', 'image_original_url', "TEXT");
   ensureColumn('items', 'image_crop_json', "TEXT");
   ensureColumn('item_gallery_images', 'original_image_url', "TEXT");

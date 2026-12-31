@@ -840,7 +840,7 @@
 
     return `
       <article class="item-card ${oosClass} ${couponGlowClass}" data-card-item="${item.id}" data-in-stock="${stock.available ? '1' : '0'}">
-        <div class="item-image-wrap" data-image-ratio="${item.image_ratio === '9:16' ? '9:16' : '1:1'}" data-gallery-images="${escapeHtml(JSON.stringify(itemImages))}">
+        <div class="item-image-wrap" data-image-ratio="9:16" data-gallery-images="${escapeHtml(JSON.stringify(itemImages))}">
           <img class="image-fit-contain" data-item-gallery-image src="${escapeHtml(itemImages[0])}" alt="${escapeHtml(item.name)}" title="Clique duas vezes para ver a imagem completa" loading="lazy" />
           
           ${stockBadge}
@@ -1024,7 +1024,7 @@
       : '';
 
     $('#inspect-content').innerHTML = `
-      <div class="inspect-media ${stock.available ? '' : 'out-of-stock'}" data-image-ratio="${item.image_ratio === '9:16' ? '9:16' : '1:1'}" data-gallery-images="${escapeHtml(JSON.stringify(itemImages))}">
+      <div class="inspect-media ${stock.available ? '' : 'out-of-stock'}" data-image-ratio="9:16" data-gallery-images="${escapeHtml(JSON.stringify(itemImages))}">
         <div class="inspect-image-frame">
           <img data-inspect-gallery-image src="${escapeHtml(itemImages[0])}" alt="${escapeHtml(item.name)}" title="Clique duas vezes para ver a imagem completa" />
         </div>

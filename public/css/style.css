@@ -925,7 +925,7 @@ input[type="file"] {
 
 .item-image-wrap {
   position: relative;
-  aspect-ratio: 1 / 1;
+  aspect-ratio: 9 / 16;
   background: radial-gradient(ellipse at center, #1a1010, #050505 72%);
   overflow: hidden;
   border-bottom: 1.5px solid rgba(212, 175, 55, 0.32);
@@ -1092,8 +1092,9 @@ input[type="file"] {
 
 /* ==================== INSPECT MODAL + EFEITOS + HISTÓRIA ==================== */
 .modal-box.modal-inspect {
-  max-width: min(1060px, 94vw);
-  max-height: 90vh;
+  width: min(1180px, 96vw);
+  max-width: min(1180px, 96vw);
+  max-height: 94vh;
   padding: 0;
   overflow: hidden;
 }
@@ -1108,15 +1109,18 @@ input[type="file"] {
    A única barra de rolagem fica na coluna de informações (.inspect-body). */
 .inspect-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
-  height: min(86vh, 680px);
-  max-height: 90vh;
+  grid-template-columns: auto minmax(0, 1fr);
+  height: min(92vh, 940px);
+  max-height: 94vh;
   overflow: hidden;
 }
 .inspect-media {
   position: relative;
   min-width: 0;
   min-height: 0;
+  height: 100%;
+  width: calc(min(92vh, 940px) * 9 / 16);
+  aspect-ratio: 9 / 16;
   padding: 0;
   background: #070404;
   border-right: 1.5px solid var(--border-gold);
@@ -2282,6 +2286,7 @@ body.balance-debit::before {
 /* ==================== RESPONSIVO DO MODAL / FORM DE IMAGENS ==================== */
 @media (max-width: 720px) {
   .modal-box.modal-inspect {
+    width: 94vw;
     max-width: 94vw;
     max-height: 92vh;
     overflow-y: auto;
@@ -2295,8 +2300,10 @@ body.balance-debit::before {
   }
   .modal-inspect .inspect-media {
     padding: 0;
-    height: 46vh;
-    max-height: 46vh;
+    height: 52vh;
+    width: calc(52vh * 9 / 16);
+    max-height: 52vh;
+    margin: 0 auto;
     border-right: 0;
     border-bottom: 1.5px solid var(--border-gold);
   }

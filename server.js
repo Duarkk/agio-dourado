@@ -646,7 +646,7 @@ app.post('/api/items', requireAdmin, itemUploadFields, (req, res) => {
   const historyLore = String(req.body?.history_lore || '').trim();
   const price = Number(req.body?.price);
   const imageFit = req.body?.image_fit === 'contain' ? 'contain' : 'cover';
-  const imageRatio = req.body?.image_ratio === '1:1' ? '1:1' : '9:16';
+  const imageRatio = '9:16';
   const inStock = req.body?.in_stock === '0' || req.body?.in_stock === 'false' || req.body?.in_stock === false ? 0 : 1;
   const estoqueInicial = Math.max(1, Math.floor(Number(req.body?.estoque_inicial) || 1));
   const estoqueAtual = req.body?.estoque_atual !== undefined
@@ -743,9 +743,8 @@ app.put('/api/items/:id', requireAdmin, itemUploadFields, (req, res) => {
   const imageFit = req.body?.image_fit === 'contain' || req.body?.image_fit === 'cover'
     ? req.body.image_fit
     : (existing.image_fit || 'cover');
-  const imageRatio = req.body?.image_ratio === '9:16' || req.body?.image_ratio === '1:1'
-    ? req.body.image_ratio
-    : (existing.image_ratio || '1:1');
+  // Formato único da vitrine: sempre 9:16.
+  const imageRatio = '9:16';
   const inStock = req.body?.in_stock !== undefined
     ? (req.body.in_stock === '0' || req.body.in_stock === 'false' || req.body.in_stock === false ? 0 : 1)
     : (existing.in_stock ? 1 : 0);
